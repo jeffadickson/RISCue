@@ -1,0 +1,23 @@
+[DOCUMENT]
+TITLE: RISCue MT3 experimental scheduler
+UID: RISCUE-MT3
+
+[REQUIREMENT]
+UID: MT3-001
+STATUS: Draft
+TITLE: Schedule one resident context at kernel return
+STATEMENT: >>>
+The PLAIN RV32IM experiment shall select the highest effective priority
+among seeded ready application banks and use the seeded idle bank when
+none are ready. At equal priority, retain an eligible incumbent unless
+rotating. Rotation shall move the outgoing task to the back even if it
+blocked. On a rotating cold start move the first selection to the back.
+Freeze the selected bank through fast interrupt entry and return. Only
+an ordinary kernel mret shall activate the selection. Reject malformed
+and overlapping commands without publishing another decision.
+
+Implementation in rtl/mt3_scheduler.sv, rtl/scheduler.svh, rtl/checks.svh
+and overlay.cmake. Companion software requirement NXR-MT3-001.
+Verification in tests/differential.cpp, tests/monitor.svh, tests/mt3_formal.sv
+and the inherited MT2 register scoreboard. Evidence and limits in README.md.
+<<<

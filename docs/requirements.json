@@ -878,5 +878,13 @@
     "verification": "experiments/mt2/tests/tb.sv with NexRT examples/mt2.cpp, see experiments/mt2/README.md",
     "status": "experimental, simulation only",
     "priority": "should"
+  },
+  {
+    "id": "MT3-001",
+    "category": "Experimental hardware scheduling",
+    "requirement": "The opt-in PLAIN MT3 pipeline shall choose a seeded bank by priority and ready order, preserve an outstanding decision across fast interrupts, and activate it only on a normal kernel mret.",
+    "verification": "experiments/mt3/tests/differential.cpp and monitor.svh with NexRT software oracle and full occupancy firmware. See experiments/mt3/README.md.",
+    "status": "experimental, simulation only",
+    "priority": "should"
   }
 ]

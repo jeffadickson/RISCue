@@ -1,0 +1,45 @@
+# Reuse MT2's checked pipeline hooks. The new selector writes the SAME
+# pending register as bootstrap, never an asynchronous active-bank mux.
+set(mt2 "${CMAKE_CURRENT_SOURCE_DIR}/../mt2")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${rtl}/riscue_pipeline_core.sv" "${mt2}/rtl/banks.svh"
+    "${mt2}/rtl/commit.svh" "${mt2}/tests/tb.sv")
+include("${mt2}/overlay.cmake")
+hook("12'h7c6:begin csr_read=RESIDENT;csr_ro=1;end"
+     "12'h7c6:begin csr_read=RESIDENT;csr_ro=1;end
+   12'h7c7,12'h7c8:csr_known=(active==0);
+   12'h7c9:begin csr_known=(active==0 && mt3_pending);csr_read=32'(selected);csr_ro=1;end")
+hook("`include \"commit.svh\"" "`include \"commit.svh\"
+  `include \"checks.svh\"")
+file(CONFIGURE OUTPUT "${out}/mt3_core.sv" CONTENT "${core}" @ONLY)
+
+file(READ "${mt2}/rtl/banks.svh" core)
+hook("logic outer_pie, launched;" "logic outer_pie, launched;
+`include \"scheduler.svh\"")
+hook("12'h7c0: selected<=bank_t'(s.w.csr_value);"
+     "12'h7c0: selected<=bank_t'(s.w.csr_value);
+                12'h7c8: selected<=mt3_winner;")
+file(CONFIGURE OUTPUT "${out}/banks.svh" CONTENT "${core}" @ONLY)
+
+# Keep the bank-preservation and latency scoreboards identical across versions.
+file(READ "${mt2}/tests/tb.sv" core)
+hook("default: $fatal(1,\"bad probe\");"
+     "7: dut.plain.mem[0]=32'h7c801073; // dispatch without seeded idle
+                8: dut.plain.mem[0]=32'h7c9022f3; // no pending result
+                9: dut.plain.mem[0]=32'h7c701073; // priority of unseeded task
+                10: dut.plain.mem[addr[4]>>2]=32'h7c801073; // dispatch by thread
+                11: dut.plain.mem[addr[4]>>2]=32'h7c701073; // priority by thread
+                // Select bank 1 then publish without a stack, or write SP=1.
+                12: begin dut.plain.mem[0]=32'h7c00d073; dut.plain.mem[1]=32'h7c101073; end
+                13: begin dut.plain.mem[0]=32'h7c00d073; dut.plain.mem[1]=32'h7c20d073; end
+                default: $fatal(1,\"bad probe\");")
+hook("if(probe>=5 &&" "if((probe inside {5,6,10,11}) &&")
+hook("module tb;" "module tb;
+    `include \"monitor.svh\"")
+hook("$display(\"PASS banks=" "if (decisions<100 || idle_count==0 || changes<2 ||
+                    ($test$plusargs(\"full\") && !(&seen_banks)) ||
+                    ($test$plusargs(\"oracle\") && changes<26))
+                    $fatal(1,\"insufficient hardware decisions\");
+                $display(\"MT3 decisions=%0d idle=%0d priorities=%0d fast_pending=%0d\",decisions,idle_count,changes,fast_pending);
+                $display(\"PASS banks=")
+file(CONFIGURE OUTPUT "${out}/tb.sv" CONTENT "${core}" @ONLY)
