@@ -870,5 +870,13 @@
     "verification": "make pipeline-variants-check; verification/plane-rename-local-2026-10-17.json",
     "status": "implemented; three-variant directed local regression passed 2026-10-17",
     "priority": "must"
+  },
+  {
+    "id": "MT2-001",
+    "category": "Experimental register banking",
+    "requirement": "The opt-in PLAIN MT2 pipeline shall preserve resident RV32IM thread registers through traps, commit selection only on mret, reject invalid bank access and restore the interrupted context after one fast external interrupt.",
+    "verification": "experiments/mt2/tests/tb.sv with NexRT examples/mt2.cpp, see experiments/mt2/README.md",
+    "status": "experimental, simulation only",
+    "priority": "should"
   }
 ]

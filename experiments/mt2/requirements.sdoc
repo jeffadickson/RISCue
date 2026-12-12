@@ -1,0 +1,18 @@
+[DOCUMENT]
+TITLE: RISCue MT2 experimental resident contexts
+UID: RISCUE-MT2
+
+[REQUIREMENT]
+UID: MT2-001
+STATUS: Draft
+TITLE: Atomic register-bank activation
+STATEMENT: >>>
+The PLAIN RV32IM simulation shall select kernel bank zero at normal trap
+entry, preserve each interrupted bank, and activate the selected seeded
+thread only on mret. A fast interrupt may interrupt the kernel once and
+shall restore the outer trap state. Invalid selectors, unseeded returns
+and unauthorized selection shall fail closed.
+Implementation in rtl/banks.svh, rtl/commit.svh and overlay.cmake.
+Verification in tests/tb.sv with NexRT NXR-MT2-001. See README.md for
+measurements and scope. Mirrors docs/requirements.json MT2-001.
+<<<
