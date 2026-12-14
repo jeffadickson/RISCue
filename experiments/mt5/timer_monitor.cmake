@@ -20,6 +20,26 @@ hook("$display(\"PASS banks=" [=[if (timer_start!=0 || timer_wakes==0) $fatal(1,
                 $display("TIMER wakes=%0d direct=%0d sum=%0d",timer_wakes,timer_direct,timer_sum);
                 $display("PASS banks=]=])
 if(mt6_root)
+    # Keep the remaining levels asserted across each ACK. The firmware
+    # checks the source ID and drains one counter per line.
+    hook("module tb;" [=[module tb;
+    int unsigned busy_timers;
+    // The empty-pipeline path can trap in the first pending cycle.
+    always @(posedge clk) if (rst_n && !fatal && dut.plain.core.impl.devices.accept)
+        assert(dut.plain.core.impl.devices.pending);
+    wire stress=$test$plusargs("full_stress");
+    wire [3:0] pins=stress ? (irq ? (4'b1111 << acks[1:0]) : 4'b0) : {3'b0,irq};
+    always @(posedge clk) if (rst_n && !fatal &&
+        dut.plain.core.impl.mt6_take && dut.plain.core.impl.active!=`MT2_BANKS) begin
+        assert(dut.plain.core.impl.mt5_accept && dut.plain.core.impl.active!=0 &&
+               dut.plain.core.impl.active!=dut.plain.core.impl.mt3_winner);
+        busy_timers++;
+    end]=])
+    hook(".external_irq(irq)" ".external_irq(pins)")
+    hook("irq=0;\n                seed=" "irq=stress && acks%4!=0;\n                if (irq) issued=cycles;\n                seed=")
+    hook("$display(\"PASS banks=" [=[if (stress && busy_timers<16) $fatal(1,"missing running preemption");
+                $display("MT6 busy=%0d",busy_timers);
+                $display("PASS banks=]=])
     hook("if (dut.plain.core.impl.mt5_take) begin" "if (dut.plain.core.impl.mt5_event) begin")
     hook("if (timer_start!=0 || timer_wakes==0)" "if (timer_start!=0 || timer_wakes==0 || timer_direct!=timer_wakes)")
     set(tb6 "${core}")

@@ -1,24 +1,27 @@
-# MT6 timer wake from idle
+# MT6 timer preemption, semaphores and IRQ routing
 
 Use `experimental/mt6` in both RISCue and NexRT. The paired
 `experimental/hardware-scheduler` branches preserve the MT5 baseline.
 The experimental branch descends from RISCue 62b6c83 and NexRT e155075.
 Use the standard CPU and scheduler targets for production builds.
 
-## MT6-001 protocol
+## MT6-001 and MT6-002 protocol
 
 This opt-in RV32IM Zicsr PLAIN simulation reuses MT5's periodic time,
-MT4's deadline comparisons and the MT3 selector. The only additional
-state is an unprotected one-bit timer route latch in the processor clock
-domain. There is no clock crossing or new request queue.
+MT4's deadline comparisons and the MT3 selector. New state includes a
+timer route latch and pre-publication mask, four counters, status,
+two pin sampling stages, a source cursor and a claim register. All
+are unprotected and clocked by the processor. Use trusted firmware.
 
-* A published MTIP drains the pipeline as before. At acceptance, the
-  previous bank must be idle, with no selection pending and at least
-  one ready application. The winner must have saved MIE clear.
-* Idle owns no ready bit or rank. At idle dispatch all applications
-  were blocked. Newly eligible sleepers therefore use the existing
-  priority and rank order without demoting any application.
-* Save idle, activate the winning bank and redirect fetch on the same
+* A published MTIP drains the pipeline. Retain the previous ready mask
+  at publication. Require a matching outgoing bank, no pending selection
+  and a winning application newly eligible with saved MIE clear.
+  An intervening trap invalidates this snapshot and forces fallback.
+* Idle owns no rank. A running outgoing task moves to the back of its
+  priority group. The MT3 comparator uses the same rotating choice as
+  the software scheduler. A previously ready winner needs the ordinary
+  kernel return path since its next instruction may be arbitrary.
+* Save the interrupted PC and mask, activate the winner and redirect on the same
   edge. Consume the pending selection on refill. Leave event waits
   alone. Ordinary MEIP still uses MT5 broadcast semantics.
 * The timer route bit clears on reset or the next other trap entry.
@@ -35,8 +38,35 @@ The testbench counts from timer acceptance to first application-bank
 retirement, excluding kernel MRET. This measures the resumed kernel
 continuation. Drain latency, elapsed time before publication and subsequent
 software reconciliation are outside this interval. Timer samples cover
-idle with work available. Do not extrapolate to busy preemption or
-application response.
+idle with work available. MT6 busy counts direct preemptions separately.
+Neither measure establishes application response.
+
+## Hardware I/O
+
+The generated SoC exposes four active-high levels. The router and CPU
+use the same two-stage synchronized sample. Hold each line until its
+handler acknowledges it. A new claim starts scanning after the previous
+winner and wraps at source three. CSR 0x7d5 holds that source ID until
+the next accepted MEIP. Only source zero can broadcast to wait_external.
+Sources 1 through 3 use the registered kernel handlers. Select ordinary
+routing for multiple devices. Installing the stackless fast vector
+masks pins 1 through 3 and dedicates pin zero to fast entry. There is
+no edge queue, per-source enable register or programmable priority.
+
+CSR 0x7d6 serializes four initially empty 8-bit counters at retirement.
+Bits 1 through 0 select the counter and bit 2 selects post when set,
+take otherwise. Nonzero reserved bits, empty takes and full posts fail
+without changing tokens. Read back one on success and zero on failure.
+The NexRT wrapper masks interrupts across the command and status read.
+ISR use is nonblocking. Timed task waits retry after one tick of sleep.
+Posting does not directly schedule a blocked consumer or promise FIFO order.
+
+The checked full_stress image runs a lower-priority worker without ECALLs,
+repeatedly expires a higher-priority worker and presents six groups of
+four simultaneous interrupt levels. Each handler checks its source and
+posts one token. The receiver checks all 24 tokens, empty takes and a
+bounded timeout. The monitor requires at least 16 busy handoffs and
+checks the interrupted registers on restoration.
 
 ## Replay
 
@@ -66,7 +96,52 @@ The checked burst and event profiles also exercise the existing
 ordinary and fast interrupt monitors. Seeded differential, clock
 and readiness models use 1, 42 and 4294967295.
 
-## Local simulation evidence
+## MT6-002 simulation evidence
+
+Paired changes based on RISCue 8caef09 and NexRT bd2b457. Ubuntu 24.04
+under WSL with Verilator 5.048, Clang and LLD 19.1.1, C++20 and
+RV32IM Zicsr at -O3. The four-bank MT6 suite passed 58/58 including
+33 firmware runs. At 8, 16 and 32 banks run the same configuration
+with the chosen BANKS and add `-DMT3_SEEDS=42`. Use the CTest filter
+`^(io_|clock_|readiness_|differential_|reject_|full_stress_)`.
+Each width passed 25 model and rejection tests plus one integrated
+normal stress run. The wider firmware runs used Vtb directly with
+seed 42, a 900-second host allowance and the same five-million-cycle
+simulated limit. The complete firmware matrix ran only at four banks.
+
+| Banks | Stress seeds | Direct busy preemptions | IRQ acknowledgements |
+| --- | --- | ---: | ---: |
+| 4 | 27, 414, 1057 | 48 | 72 |
+| 8 | 42 | 16 | 24 |
+| 16 | 42 | 16 | 24 |
+| 32 | 42 | 28 | 24 |
+
+The first four-bank run failed 32 cases. The old scalar pending path
+could accept MEIP one cycle before the router's synchronized source
+was valid when no drain was needed. Seed 27 in mt3_normal reproduced
+the failure at simulator time 90613. Pending and selection now use the
+same registered vector. Repeating the full suite passed all 58.
+
+Run `$out/b64/mt6/io/Vmt6_io SEED COVERAGE_FILE` after the four-bank
+build. The three CTest seeds and integers 1001 through 1064 completed
+6803448 steps, including 6700000 randomized operations. At seed 42,
+exposing pending one stage early failed at step 2, disabling round-robin
+advance at 4, changing the maximum to 254 at 255, rejecting count one
+instead of zero at 515, and allowing killed updates at 553. Each
+mutation was compiled independently against io_test.cpp.
+
+Verilator coverage combined mt6/io.*.dat, mt6/periodic/clock.*.dat,
+mt6/periodic/resident/ready*.dat and mt6/periodic/resident/shared/*.dat.
+At every width mt6_io.sv hit 24/24 lines and 66/66 branch points.
+The generated scheduler.svh hit 26/26 and 20/20 at four banks, 26/26
+and 18/20 at wider counts. The generated four-bank CPU reached 252/357
+lines and 222/395 branches. Target C++ was uninstrumented. All 28 MT6
+ELFs passed the static symbol audit. The host suite passed 56/58 on
+its first run. dual_gate and mutate_anchors timed out, then passed
+individually with longer wall-clock allowances. These finite runs
+do not establish worst-case response, FPGA timing or fault coverage.
+
+## Earlier idle-only simulation evidence (8caef09)
 
 Ubuntu 24.04 under WSL, Verilator 5.048, Clang and LLD 19.1.1,
 CMake 3.28.3 and Ninja 1.11.1. RV32IM Zicsr firmware used C++20,

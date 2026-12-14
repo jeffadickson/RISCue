@@ -910,5 +910,13 @@
     "verification": "experiments/mt6/overlay.cmake, experiments/mt5/timer_monitor.cmake, NexRT NXR-MT6-001 and experiments/mt6/README.md",
     "status": "experimental, simulation only",
     "priority": "should"
+  },
+  {
+    "id": "MT6-002",
+    "category": "Experimental hardware scheduling",
+    "requirement": "The MT6 PLAIN simulation shall preempt running tasks for winning masked expiries, arbitrate four held ordinary interrupt levels and serialize four bounded semaphore counters at retirement.",
+    "verification": "experiments/mt6/requirements.sdoc, mt6_io.sv, io_test.cpp, overlay.cmake and NexRT NXR-MT6-002 full_stress. See experiments/mt6/README.md.",
+    "status": "experimental, simulation only",
+    "priority": "should"
   }
 ]

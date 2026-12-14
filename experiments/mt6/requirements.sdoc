@@ -16,3 +16,19 @@ Implementation in overlay.cmake. Verify via the MT5 timer monitor,
 the MT3 register and choice monitors and NexRT NXR-MT6-001.
 See README.md for the simulation scope.
 <<<
+
+[REQUIREMENT]
+UID: MT6-002
+STATUS: Draft
+TITLE: Preempt a running bank and service competing interrupt sources
+STATEMENT: >>>
+Inferred extension of MT6-001. At timer acceptance, a masked newly
+expired winner may preempt a running task using rotating selection.
+Preserve its retry PC and registers. Other winners use bank zero.
+Arbitrate four held ordinary inputs in round-robin order, freeze the
+claim until the next external trap and reserve broadcast for source
+zero. Serialize four 8-bit semaphore counters at retirement. Reject
+invalid, empty-take and full-post commands without modifying tokens.
+Verify overlay.cmake and mt6_io.sv with io_test.cpp, the MT5 timer
+monitor and NXR-MT6-002 full_stress. See README.md for evidence.
+<<<

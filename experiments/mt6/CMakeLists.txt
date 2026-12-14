@@ -4,3 +4,13 @@ enable_testing()
 # Extend the same PLAIN machine and register-preservation scoreboard.
 set(mt6_root "${CMAKE_CURRENT_SOURCE_DIR}")
 add_subdirectory(../mt5 periodic)
+set(io_model "${CMAKE_CURRENT_BINARY_DIR}/io/Vmt6_io")
+add_custom_command(OUTPUT "${io_model}"
+    COMMAND "${VERILATOR}" --cc --exe --build --assert --coverage-line -j 2
+        --top-module mt6_io --Mdir "${CMAKE_CURRENT_BINARY_DIR}/io"
+        "${mt6_root}/mt6_io.sv" "${mt6_root}/io_test.cpp"
+    DEPENDS mt6_io.sv io_test.cpp VERBATIM)
+add_custom_target(mt6_io_test ALL DEPENDS "${io_model}")
+foreach(seed 1 42 4294967295)
+    add_test(NAME io_${seed} COMMAND "${io_model}" ${seed} "${CMAKE_CURRENT_BINARY_DIR}/io.${seed}.dat")
+endforeach()
