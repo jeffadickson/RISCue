@@ -11,6 +11,9 @@ hook("12'h7c6:begin csr_read=RESIDENT;csr_ro=1;end"
    12'h7c9:begin csr_known=(active==0 && mt3_pending);csr_read=32'(selected);csr_ro=1;end")
 hook("`include \"commit.svh\"" "`include \"commit.svh\"
   `include \"checks.svh\"")
+if(mt4_root)
+    include("${mt4_root}/overlay.cmake")
+endif()
 file(CONFIGURE OUTPUT "${out}/mt3_core.sv" CONTENT "${core}" @ONLY)
 
 file(READ "${mt2}/rtl/banks.svh" core)
@@ -42,4 +45,7 @@ hook("$display(\"PASS banks=" "if (decisions<100 || idle_count==0 || changes<2 |
                     $fatal(1,\"insufficient hardware decisions\");
                 $display(\"MT3 decisions=%0d idle=%0d priorities=%0d fast_pending=%0d\",decisions,idle_count,changes,fast_pending);
                 $display(\"PASS banks=")
+if(mt4_root)
+    include("${mt4_root}/monitor.cmake")
+endif()
 file(CONFIGURE OUTPUT "${out}/tb.sv" CONTENT "${core}" @ONLY)

@@ -1,0 +1,17 @@
+[DOCUMENT]
+TITLE: RISCue MT4 hardware readiness
+UID: RISCUE-MT4
+
+[REQUIREMENT]
+UID: MT4-001
+STATUS: Draft
+TITLE: Retained readiness and wakeup
+STATEMENT: >>>
+Inferred from MT3-001. The experimental PLAIN pipeline shall retain
+permanent task eligibility, expire due waits in parallel on each logical
+tick and release only armed IRQ waiters on broadcast. Reject malformed
+updates and prevent killed or pending writes from changing readiness.
+The MT3 selector shall consume the mask and activate only on ordinary
+return. See rtl/mt4_ready.sv, overlay.cmake, tests/ready.cpp, monitor.cmake,
+README.md and NexRT NXR-MT4-001 for implementation and evidence.
+<<<

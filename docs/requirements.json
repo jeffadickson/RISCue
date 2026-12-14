@@ -886,5 +886,13 @@
     "verification": "experiments/mt3/tests/differential.cpp and monitor.svh with NexRT software oracle and full occupancy firmware. See experiments/mt3/README.md.",
     "status": "experimental, simulation only",
     "priority": "should"
+  },
+  {
+    "id": "MT4-001",
+    "category": "Experimental hardware scheduling",
+    "requirement": "The PLAIN MT4 overlay shall retain readiness, expire absolute logical tick deadlines, wake only armed external waiters on ordinary IRQ broadcast and preserve MT3 bank selection through return.",
+    "verification": "experiments/mt4/tests/ready.cpp, monitor.cmake and NexRT NXR-MT4-001 checked firmware. See experiments/mt4/README.md.",
+    "status": "experimental, simulation only",
+    "priority": "should"
   }
 ]

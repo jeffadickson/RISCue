@@ -45,6 +45,12 @@ set(selector "${exp}/rtl/mt3_scheduler.sv")
 file(GLOB headers CONFIGURE_DEPENDS "${NEXRT}/include/*.hpp" "${NEXRT}/src/*.hpp"
      "${port}/*.hpp" "${exp}/rtl/*.svh" "${exp}/tests/*.svh")
 set(files)
+set(profiles mt3 oracle full full_checked)
+if(mt4_root)
+    list(APPEND files "${mt4_root}/rtl/mt4_ready.sv")
+    list(APPEND headers "${out}/scheduler.svh" "${out}/checks.svh")
+    set(profiles mt3 full full_checked full_event)
+endif()
 foreach(unit ft_pkg riscue_pipeline_pkg riscue_rvc riscue_jump_target riscue_execute riscue_muldiv)
     list(APPEND files "${rtl}/${unit}.sv")
 endforeach()
@@ -60,7 +66,7 @@ add_custom_target(mt3_cpu ALL DEPENDS "${out}/obj/Vtb")
 
 # The measured profile uses no software picker. The oracle profile compares
 # every dispatch with the software picker and exercises priority changes.
-foreach(profile mt3 oracle full full_checked)
+foreach(profile IN LISTS profiles)
     set(image "${out}/${profile}")
     set(sources "${port}/start.S" "${port}/context_mt2.S" "${NEXRT}/src/kernel.cpp"
         "${NEXRT}/src/memory.cpp" "${NEXRT}/examples/mt2.cpp")
@@ -79,6 +85,13 @@ foreach(profile mt3 oracle full full_checked)
         set(check 1)
         set(sync 1)
         list(APPEND sources "${NEXRT}/src/sync.cpp" "${NEXRT}/src/mutex.cpp")
+    endif()
+    if(mt4_root)
+        list(APPEND extra -DRTOS_MT4=1)
+        if(profile STREQUAL full_event)
+            set(check 1)
+            list(APPEND extra -DRTOS_MT4_EVENTS=1)
+        endif()
     endif()
     add_custom_command(OUTPUT "${image}.hex" "${image}.elf" "${image}.sym"
         COMMAND "${CLANG}" --target=riscv32-none-elf -march=rv32im_zicsr -mabi=ilp32
