@@ -23,13 +23,25 @@ hook("module tb;" [=[module tb;
     bit was_post;
     // Same endpoints on both firmware versions. The IRQ grant is excluded.
     int unsigned grant_start, app_grants, grant_sum, grant_max;
+    // Optional per-grant trace. Count traps on the same clock edge as
+    // the application marker without sampling the workload counter.
+    int unsigned grant_timer, grant_irq;
     always @(posedge clk) if (rst_n && !fatal && stress) begin
         if (|dut.plain.core.impl.mt6_grant && dut.plain.core.impl.active!=0) begin
             assert(!grant_start && dut.plain.core.impl.mt6_grant==1);
             grant_start=stamp+1;
+            grant_timer=0;
+            grant_irq=0;
+        end
+        if (grant_start && trap) begin
+            if (cause==32'h80000007) grant_timer++;
+            if (cause==32'h8000000b) grant_irq++;
         end
         if (grant_start && dut.plain.mem[addr[1]>>2]==app_grants+2) begin
             grant_sum+=stamp-grant_start;
+            if ($test$plusargs("trace_grants"))
+                $display("HANDOFF_SAMPLE index=%0d cycles=%0d timers=%0d irqs=%0d",
+                         app_grants,stamp-grant_start,grant_timer,grant_irq);
             if (stamp-grant_start>grant_max) grant_max=stamp-grant_start;
             app_grants++;
             grant_start=0;
@@ -37,8 +49,19 @@ hook("module tb;" [=[module tb;
     end
     // Use a separate clock counter to avoid racing the workload counter.
     int unsigned stamp;
+    // Sample settled external level and bank transitions independently of
+    // the mailbox scoreboard. Stamp is a diagnostic clock, not the ACK metric.
+    bit last_level;
+    int last_bank;
     always @(negedge clk) if (rst_n && !fatal && probe==0) begin
         stamp++;
+        if ($test$plusargs("trace_irqs")) begin
+            if (irq!=last_level || trap || last_bank!=dut.plain.core.impl.active)
+                $display("IRQ_TRACE stamp=%0d level=%0d bank=%0d mie=%0d trap=%0d cause=%08x",
+                         stamp,irq,dut.plain.core.impl.active,dut.plain.core.impl.s.mie_global,trap,cause);
+            last_level=irq;
+            last_bank=dut.plain.core.impl.active;
+        end
         if (valid && !trap && insn[6:0]==7'h73 && insn[31:20]==12'h7d8) attempts++;
         if (dut.plain.core.impl.mt61_refill) begin
             assert(direct61 && valid && !trap && !transfer_start);

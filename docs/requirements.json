@@ -942,5 +942,13 @@
     "verification": "experiments/mt6/bookkeeping.svh and bookkeeping.cmake, direct_monitor.cmake, paired NexRT NXR-MT6-005 and Benchmark.cs. See experiments/mt6/README.md.",
     "status": "experimental, simulation only",
     "priority": "should"
+  },
+  {
+    "id": "MT6-006",
+    "category": "Experimental hardware scheduling",
+    "requirement": "Compare MT6.2 and MT6.3 firmware on identical RTL with separate checked and unchecked semaphore measurements and matching IRQ workloads.",
+    "verification": "experiments/mt3/CMakeLists.txt and experiments/mt6/Benchmark.cs, paired NexRT NXR-MT6-006 and tests/mt63/choice.cpp. See experiments/mt6/README.md.",
+    "status": "experimental, simulation only",
+    "priority": "should"
   }
 ]

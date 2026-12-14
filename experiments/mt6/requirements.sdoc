@@ -77,3 +77,16 @@ until release. Preserve original MT6.1 behavior when disabled.
 Implementation in bookkeeping.cmake and bookkeeping.svh. Verify via
 direct_monitor.cmake, paired NXR-MT6-005 and Benchmark.cs. See README.md.
 <<<
+
+[REQUIREMENT]
+UID: MT6-006
+STATUS: Draft
+TITLE: Compare firmware on the same banked hardware
+STATEMENT: >>>
+Inferred for MT6.3. Use the MT6.2 RTL for both paired firmware profiles.
+Report ordinary interrupt samples and separately measure checked and
+unchecked grant-to-application latency without changing the workload,
+trigger or completion marker. Reject mismatched profile transcripts.
+Implemented by ../mt3/CMakeLists.txt, CMakeLists.txt and Benchmark.cs.
+Verify against NXR-MT6-006 with the paired commands in README.md.
+<<<

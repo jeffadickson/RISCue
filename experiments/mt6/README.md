@@ -1,13 +1,39 @@
-# MT6.2 direct bank switching, timer preemption and hardware I/O
+# MT6.3 direct bank switching, timer preemption and hardware I/O
 
 Use `experimental/mt6` in both RISCue and NexRT. The paired
 `experimental/hardware-scheduler` branches preserve the MT5 baseline.
 The experimental branch descends from RISCue 62b6c83 and NexRT e155075.
 Use the standard CPU and scheduler targets for production builds.
 
+## MT6-006 firmware and latency measurements
+
+MT6.3 is the default paired firmware on MT6.2 RTL. Use `-DMT63=OFF`
+for the original MT6.2 path. Disabling MT62 or MT61_DIRECT also disables
+MT6.3. No new CSR, clock, state element or board feature is required.
+
+* Guard validation retains four volatile word comparisons on both banks.
+  An RV32 register constraint lets the compiler reuse the expected value.
+* The ordinary external IRQ entry specializes cause decoding when visible
+  time has not advanced. If a tick is pending the normal reconciliation
+  runs first. IRQ claim, callback and application ACK endpoints are unchanged.
+* TIMEH, TIME and TIMEH with rollover retry read the same mtime value as
+  the original timer loads. This substitution is specific to RISCue.
+* A nonrotating reference decision visits registered threads once in
+  age order. It retains an eligible incumbent on ties. The donor scan
+  runs out of line. This optimization applies to the software oracle.
+  Hardware still selects the winning bank.
+
+The paired benchmark below adds `full_stress_measured` for MT6.2 and
+MT6.3. It uses the same interrupt schedule, application and RTL scoreboard
+as `full_stress` with RTOS_MT3_CHECK off. The CSV field
+`stress_grant_to_app` is checked and `measured_grant_to_app` excludes
+the oracle. Blank cells mean the experiment was not run for that profile.
+The old four- and five-profile reports need new transcripts for the
+additional rows. The +mt63 CTest argument records the build selection.
+
 ## MT6-005 resident bookkeeping
 
-MT6.2 is the paired default. Use `-DMT62=OFF` for MT6.1 or
+For the previous releases use `-DMT62=OFF` for MT6.1 or
 `-DMT61_DIRECT=OFF` for MT6. All additions are in the build-local PLAIN
 overlay. No protected state, new clock domain or memory port is implied.
 The testbench and standalone models reuse the existing Verilator graph.
@@ -102,7 +128,7 @@ The runner builds separate four-bank images, selects ordinary interrupts
 and writes verbose CTest logs, summary.csv and histogram.csv. Reuse the report command
 to check captured logs. Use a fresh results directory for a new run.
 RAM uses the original CPU and software context save. MT2 keeps the
-software picker with resident registers. MT6, MT6.1 and MT6.2 use the mt3
+software picker with resident registers. MT6 through MT6.3 use the mt3
 two-worker image with firmware selection checks disabled. Each seed
 (27, 414, 1057) injects 24 held levels relative to the last ACK.
 Corresponding phases can differ. The paced workload sleeps one tick
@@ -116,7 +142,7 @@ Throughput counts completed worker iterations per million simulated
 cycles including startup, ticks and interrupts. DIRECT measures from
 the switching instruction's retirement to the next bank's first
 retirement. It omits the C++ wrapper and receiver bookkeeping.
-HANDOFF measures an independent checked stress image from task grant
+HANDOFF measures a separate stress image from task grant
 to the visible application store after hardware_take returns. Neither
 metric predicts application response under arbitrary workloads.
 nACK samples span issue to visible mailbox update. Histogram bins are
@@ -124,6 +150,85 @@ exact cycle counts. Each row uses nearest ranks over 72 pooled IRQs.
 The p99 is the largest observation at this sample size. The parser
 checks every seed count, sum and maximum against its testbench record.
 Earlier logs without ACK_SAMPLE records require a fresh run.
+
+### MT6.3 simulation on 2026-12-14
+
+Changes over RISCue f0ee8b2 and NexRT 5dbb340, both experimental/mt6.
+Rebuilt RAM, MT2, MT6.2 and MT6.3. Older MT6 and MT6.1 CSV rows reuse
+the archived MT6.2 campaign. MT6.2 firmware bytes matched the prior
+busy, paced and checked stress images. The paired builds use identical
+MT6.2 RTL. No production pipeline sources changed.
+
+| Busy firmware | Mean cycles | Iterations per million | IRQ mean | p50 | p95 | Peak |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| RAM software | 917830.67 | 557.84 | 1246.28 | 1226 | 1999 | 2704 |
+| MT2 banked software | 596789.00 | 857.92 | 741.49 | 731 | 1178 | 1471 |
+| MT6.2 | 272991.33 | 1875.52 | 456.36 | 426 | 658 | 854 |
+| MT6.3 | 261556.00 | 1957.52 | 375.11 | 318 | 577 | 599 |
+
+On seeds 27, 414 and 1057 throughput was 3.509 times RAM and 4.37%
+above MT6.2. Direct yields took eight cycles for 1520 of 1536 attempts.
+The paced comparison saw 423093 versus 423127.67 cycles and mean ACK
+281.82 versus 351.49 on MT6.2. The total includes startup. The number
+of tick boundaries and IRQ phases varies with firmware.
+
+A second busy sweep used consecutive seeds 1001 through 1012, 288 IRQs
+per profile. MT6.3 beat MT6.2 on all 12 means. Pooled mean, p95 and p99
+were 412.75, 594, 608 versus 460.69, 650, 674. Peaks increased on two
+seeds, to 1010 on 1006 and 970 on 1009. The largest MT6.2 sample was
+882. The standard three seeds alone understate the observed tail.
+
+| Grant to application, 192 posts | MT6.2 mean | MT6.3 mean | MT6.2 peak | MT6.3 peak |
+| --- | ---: | ---: | ---: | ---: |
+| Checked | 1450 | 1342.75 | 1450 | 3106 |
+| Without software oracle | 661.50 | 645.19 | 1386 | 1350 |
+
+In the seed 27 replay, 62 checked MT6.3 grants took 1286 cycles.
+Two overlapped a timer trap and took 3098 and 3106 cycles. MT6.2
+had no timer overlap in those 64 checked grants. Without the oracle,
+each revision had one timer overlap and 63 ordinary grants. The
+ordinary transfers fell from 650 to 634 cycles.
+
+The two additional busy IRQ peaks also overlapped timer service.
+At seed 1006 the external line rose at stamp 121461. The timer trap
+at 121464 preceded MEIP at 122213. Seed 1009 entered the timer trap
+at 121535 with the line rising at 121572 and MEIP at 122284.
+These finite results leave timer and external interrupt overlap as
+the next latency issue to address. Avoid assuming a guaranteed maximum.
+
+Reproduce the additional IRQ sweep by setting MT3_SEEDS to the
+semicolon-separated integers 1001 through 1012 in separate four-bank
+busy builds, MT63 OFF and ON. Run CTest with `-V -R '^mt3_normal_'`.
+For a diagnostic replay add `+trace_irqs` to the printed simulator
+command. The trace logs the external level, trap, cause and active bank.
+Interpret cause only on a trap. For the task post trace add
+`+trace_grants` to either full_stress command at seed 27. Samples count
+timer and external traps observed during each grant interval.
+
+#### MT6.3 verification scope
+
+* Verilator 5.048, Clang 19, RV32IM Zicsr ILP32, C++20, -O3 with loop
+  and SLP vectorization enabled. The 32-bank stress images also use
+  -fno-unroll-loops. No SIMD or physical timing claim.
+* Passed 79 four-bank cases, six busy cases, 37 component and negative
+  tests at each of 8, 16, 32 banks, and seed 42 checked stress at each
+  wider width. The 32-bank case completed 3826779 cycles, 26 running
+  timer preemptions and 64 direct posts. Trace-only instrumentation was
+  added after the suite and exercised in separate diagnostic replays.
+* All 49 ELF audits, 58 host tests, StrictDoc export, Sphinx and manual
+  checks passed. QEMU virt tested the RV32 nonrotating oracle against
+  independent scores for 400000 choices. Each width caught a deliberate
+  inverted tie preference. See NexRT docs/mt2.rst for seeds and commands.
+* Report mode consumed individually built CTest logs. Five malformed
+  reports failed and preserved both CSVs. Coverlet measured 69.84%
+  line and 49.31% branch coverage of Benchmark.cs in report mode.
+  The full automated build invocation was not measured end to end.
+  The host scheduler test covered 82.73% of lines and 92.22% of branches
+  in scheduler.hpp with the host profile. This excludes MT6.3 code.
+  No target C++ source coverage was collected. Four-bank Verilator
+  coverage for the unchanged generated selector was 101/104 lines and
+  90/96 branches across paced and busy build paths including duplicates.
+  These results do not establish a worst-case response bound.
 
 ### MT6.2 results on 2026-12-14
 

@@ -3,6 +3,7 @@ project(RISCueMT6 NONE)
 enable_testing()
 option(MT61_DIRECT "Use direct task yield and semaphore handoff" ON)
 option(MT62 "Use bank descriptors, token reservations and priority inheritance" ON)
+option(MT63 "Reduce masked firmware work on MT6.2 hardware" ON)
 option(MT_BENCH_BUSY "Use continuously yielding workers in the mt3 image" OFF)
 # Extend the same PLAIN machine and register-preservation scoreboard.
 set(mt6_root "${CMAKE_CURRENT_SOURCE_DIR}")

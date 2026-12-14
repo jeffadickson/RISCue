@@ -35,8 +35,8 @@ static int Compare(string[] args)
     var output = Path.GetFullPath(args[^1]);
     if (!report && (!File.Exists(Path.Combine(cpu, "experiments/mt6/direct.svh")) ||
         !File.Exists(Path.Combine(os, "examples/mt2.cpp"))))
-        throw new IOException("Missing paired MT6.2 checkouts.");
-    string[] designs = ["RAM", "MT2", "MT6", "MT6.1", "MT6.2"];
+        throw new IOException("Missing paired MT6.3 checkouts.");
+    string[] designs = ["RAM", "MT2", "MT6", "MT6.1", "MT6.2", "MT6.3"];
     string[] seeds = ["27", "414", "1057"];
     var rows = new List<string>();
     var histogram = new List<string> { "workload,design,ack_cycles,frequency" };
@@ -58,12 +58,22 @@ static int Compare(string[] args)
                     "-DRISCUE_ROOT=" + cpu, "-DBANKS=4", "-DMT_BENCH_BUSY=" + (busy ? "ON" : "OFF"),
                     "-D" + (software ? "MT2" : "MT3") + "_SEEDS=" + string.Join(';', seeds) };
                 if (!software) config.Add("-DMT61_DIRECT=" + (design == "MT6" ? "OFF" : "ON"));
-                if (!software) config.Add("-DMT62=" + (design == "MT6.2" ? "ON" : "OFF"));
+                if (!software) config.Add("-DMT62=" + (design is "MT6.2" or "MT6.3" ? "ON" : "OFF"));
+                if (!software) config.Add("-DMT63=" + (design == "MT6.3" ? "ON" : "OFF"));
                 Run("cmake", config);
-                Run("cmake", ["--build", build, "-j", "3", "--target", software ? "ram" : "mt3",
-                    software ? "mt2" : "full_stress"]);
+                bool paired = design is "MT6.2" or "MT6.3";
+                var targets = new List<string> { "--build", build, "-j", "3", "--target",
+                    software ? "ram" : "mt3" };
+                if (software) targets.Add("mt2");
+                else if (!busy)
+                {
+                    targets.Add("full_stress");
+                    if (paired) targets.Add("full_stress_measured");
+                }
+                Run("cmake", targets);
                 string filter = software ? "^(ram|normal)_" :
-                    busy ? "^mt3_normal_" : "^(mt3_normal_|full_stress_normal_)";
+                    busy ? "^mt3_normal_" : paired ? "^(mt3_normal_|full_stress_(measured_)?normal_)" :
+                    "^(mt3_normal_|full_stress_normal_)";
                 Run("ctest", ["--test-dir", build, "-j", "3", "-V", "--no-tests=error", "-R", filter, "-O", log]);
             }
             var lines = File.ReadAllLines(log);
@@ -94,17 +104,31 @@ static int Compare(string[] args)
                 ((double)samples.Sum(s => s.DirectCycles) / samples.Sum(s => s.DirectCount)).ToString("F2");
             // The checked semaphore experiment has a separate workload and denominator.
             string handoff = "";
+            string measured = "";
             if (!software && !busy)
             {
-                var grants = seeds.Select(seed => Record(lines, "full_stress_normal_"+seed)
-                    .Single(s => s.Contains("HANDOFF count=64 ", StringComparison.Ordinal))).ToArray();
-                handoff = (grants.Sum(g=>Field(g,"sum"))/192.0).ToString("F2");
+                string MeanHandoff(string profile)
+                {
+                    var grants = seeds.Select(seed =>
+                    {
+                        var run = Record(lines, profile + "_normal_" + seed);
+                        VerifyFirmware(run, design);
+                        var entry = run.Single(s => s.Contains("HANDOFF count=64 ", StringComparison.Ordinal));
+                        int sum = Field(entry, "sum"), peak = Field(entry, "max");
+                        if (peak <= 0 || sum < peak + 63L || sum > peak * 64L)
+                            throw new InvalidDataException($"Invalid grant latency for {design} {profile}");
+                        return sum;
+                    });
+                    return (grants.Sum() / (64.0 * seeds.Length)).ToString("F2");
+                }
+                handoff = MeanHandoff("full_stress");
+                if (design is "MT6.2" or "MT6.3") measured = MeanHandoff("full_stress_measured");
             }
             rows.Add($"{work},{design},{cycles:F2},{(busy ? 512 : 128)*1e6/cycles:F2},{baseline/cycles:F3}," +
-                $"{samples.Sum(s=>s.Ack)/72.0:F2},{samples.Max(s=>s.Peak)},{samples.Sum(s=>s.DirectCount)},{interval},{handoff},{Percentile(50)},{Percentile(95)},{Percentile(99)}");
+                $"{samples.Sum(s=>s.Ack)/72.0:F2},{samples.Max(s=>s.Peak)},{samples.Sum(s=>s.DirectCount)},{interval},{handoff},{Percentile(50)},{Percentile(95)},{Percentile(99)},{measured}");
         }
     }
-    rows.Insert(0,"workload,design,cycles,iterations_per_million_cycles,speedup,ack_mean,ack_peak,direct_yields,direct_mean,stress_grant_to_app,ack_p50,ack_p95,ack_p99");
+    rows.Insert(0,"workload,design,cycles,iterations_per_million_cycles,speedup,ack_mean,ack_peak,direct_yields,direct_mean,stress_grant_to_app,ack_p50,ack_p95,ack_p99,measured_grant_to_app");
     // Keep a previous complete result intact if validation or a write fails.
     var summary = Path.Combine(output, "summary.csv");
     var scratch = summary + "." + Guid.NewGuid().ToString("N");
@@ -141,16 +165,25 @@ static string[] Record(string[] lines, string name)
 static int Field(string s, string name) =>
     int.Parse(Regex.Match(s, $@"\b{name}=(\d+)\b").Groups[1].Value, CultureInfo.InvariantCulture);
 
+static void VerifyFirmware(string[] lines, string design)
+{
+    // Both profiles run on identical RTL. Verify the firmware flag in the test invocation.
+    var invocation = lines.Single(s => s.Contains("Test command: ", StringComparison.Ordinal));
+    if ((design == "MT6.3") != invocation.Contains("\"+mt63\"", StringComparison.Ordinal))
+        throw new InvalidDataException("Firmware selection mismatch for " + design);
+}
+
 static Sample Parse(string[] lines, string design, bool busy)
 {
     var pass = lines.Single(s => s.Contains("PASS banks=", StringComparison.Ordinal));
     var direct = lines.SingleOrDefault(s => s.Contains("DIRECT attempts=", StringComparison.Ordinal));
     int count = direct == null ? 0 : Field(direct, "yields");
     int cycles = Field(pass, "cycles");
+    VerifyFirmware(lines, design);
     if (cycles <= 0 || Field(pass,"irq") != 24 || Field(pass,"banks") != (design == "RAM" ? 0 : 4) ||
         Field(pass,"normal") != (design == "RAM" ? 0 : 1) ||
         Field(pass,"returns")+count != (busy ? 514 : 130) ||
-        (design is "MT6.1" or "MT6.2") != (count > 0)) throw new InvalidDataException(design);
+        (design is "MT6.1" or "MT6.2" or "MT6.3") != (count > 0)) throw new InvalidDataException(design);
     return new(cycles, Field(pass,"ack_sum"), Field(pass,"ack_max"), count, direct == null ? 0 : Field(direct,"sum"));
 }
 
