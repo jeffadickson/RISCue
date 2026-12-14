@@ -1,13 +1,146 @@
-# MT6.3 direct bank switching, timer preemption and hardware I/O
+# MT6.4 direct bank switching, timer preemption and hardware I/O
 
 Use `experimental/mt6` in both RISCue and NexRT. The paired
 `experimental/hardware-scheduler` branches preserve the MT5 baseline.
 The experimental branch descends from RISCue 62b6c83 and NexRT e155075.
 Use the standard CPU and scheduler targets for production builds.
 
+
+## MT6-007 ordinary timer collisions
+
+Use MT6.4 with matching NexRT firmware. This adds a one-shot window
+to the single-hart experiment and is on by default. Set `-DMT64=OFF`
+to rebuild MT6.3. Turning off MT63, MT62 or MT61_DIRECT also disables
+the new path. A core built without this CSR cannot run the MT6.4 image.
+
+On MT6.3 a held external line arriving during timer drain or early
+in the masked handler had to wait through selection, return and a
+second entry. MT6.4 opens a window on an ordinary task-to-kernel
+timer entry. Once the kernel reconciles time and validates the stack,
+it executes `csrrwi rd,0x7e1,1`. The serialized instruction returns
+one if MEIE is set and a synchronized line is pending at retirement.
+A hit advances the existing round-robin arbiter once and freezes the
+source in 0x7d5. The timer callback path calls that handler before
+dispatch and preserves rotation, the saved PC and the original cause.
+This uses the existing clock and level handshake. No pin queue is added.
+
+A miss returns zero and closes the window. A later level must stay
+asserted through its ordinary ACK. A direct timer switch bypasses the
+kernel. Fast routing keeps its own entry and the poll returns zero.
+An ordinary poll outside the window, from a task, with MIE set, with
+selection pending, with a discarded result or with a wrong operand
+fails closed. This protocol assumes trusted firmware.
+
+### Reproduce the collision checks
+
+From the RISCue root with the normal MT6 dependencies below, use a
+fresh build. The CTest runs include three placement tests, a task CSR
+rejection and three seeded 20,000-trial gate and arbiter tests.
+
+```sh
+set -e
+test -d ../rtos
+test -d experiments/mt6
+build=$(mktemp -d)
+test -d "$build"
+cmake -S ../rtos -B "$build" -G Ninja -DRTOS_TARGET_ID=riscue-mt6 \
+  -DRISCUE_ROOT="$PWD" -DBANKS=4 -DMT_BENCH_BUSY=ON
+cmake --build "$build" -j 3 --target mt3 mt64_window
+ctest --test-dir "$build" --no-tests=error -j 3 -V -R '^(window_|collision_|reject_20$)'
+i="$build/mt6/periodic/resident/shared"
+test -d "$i/obj"
+for seed in $(seq 1001 1012); do
+  "$i/obj/Vtb" +image="$i/mt3.hex" +symbols="$i/mt3.sym" +seed="$seed" \
+    +normal +mt3 +direct61 +busy61 +mt63 +mt64 +trace_irqs \
+    +verilator+coverage+file+"$build/$seed.dat" >"$build/$seed.log"
+done
+```
+
+A MERGE record measures pin to claim retirement. ACK_SAMPLE measures
+pin to visible store on every path. The legacy first_sum field counts
+claim retirement for a merged delivery since no separate trap occurs.
+For the holdout baseline repeat with `-DMT64=OFF`, omit `+mt64` and
+use target mt3 alone. The phase tests pin the first level to an MTIP
+offset. Subsequent intervals use seed 4378 so all 24 fit. Seed 1009
+works for the ordinary replay but delaying its first IRQ until MTIP
+left just 20 before worker completion.
+### MT6.4 simulation evidence, 2026-12-14
+
+Paired changes on RISCue 07502de and NexRT f164991, Verilator 5.048,
+Clang 19, RV32IM_Zicsr ILP32, C++20 -O3 -fvectorize -fslp-vectorize.
+These flags enable optimization. No SIMD or timing closure claim.
+Fresh RAM, MT2 and MT6.4 runs. MT6 through MT6.3 use historical
+transcripts. Rebuilding MT6.3 with MT64 off reproduced the busy and
+paced mt3 images, both stress images and generated CPU and scheduler
+RTL byte for byte. Diagnostic trace hooks differ in older testbenches.
+
+| Busy profile | Cycles | Iterations/Mcycle | Mean ACK | p95 | Peak |
+|---|---:|---:|---:|---:|---:|
+| Software RAM | 917830.67 | 557.84 | 1246.28 | 1999 | 2704 |
+| Software MT2 | 596789.00 | 857.92 | 741.49 | 1178 | 1471 |
+| MT6.3 | 261556.00 | 1957.52 | 375.11 | 577 | 599 |
+| MT6.4 | 261789.00 | 1955.77 | 377.31 | 577 | 599 |
+
+The ordinary three-seed busy run costs 0.09% more cycles than MT6.3.
+Direct transfer still takes eight cycles on average. Paced MT6.4
+delivers 302.53 iterations/Mcycle against RAM's 301.91 with mean ACK
+281.49 versus 989.17. With the software picker cross-check enabled,
+grant to application averages 1314.56 cycles, down from 1342.75.
+Without that check it averages 645.44, up from 645.19.
+
+In the separate 1001–1012 sweep (288 ACKs each), the pin at seed
+1006 led timer entry by three cycles. Its ACK dropped from 1010 to
+313. At seed 1009 the pin followed entry by 37 cycles and its ACK
+dropped from 970 to 273. Both logged a single merged claim. The
+pooled mean moved from 412.75 to 407.84 cycles, p95 stayed 594 and
+p99 stayed 608. The new peak of 648 at seed 1009 occurred during
+an ECALL. These samples provide no worst-case execution time bound.
+
+| First pin offset from MTIP | MT6.3 firmware | MT6.4 firmware |
+|---|---:|---:|
+| 38 | 969 | 272 |
+| 210 | 797 | 813 |
+| 600 | 407 | 423 |
+
+For the phase comparison run both busy images with the MT6.4 simulator,
+`+seed=4378 +normal +mt3 +direct61 +busy61 +mt63 +trace_irqs` and
+`+collision=N`. Only MT6.4 issues the poll. In this image it retires
+208 cycles into the first timer. Missing it costs 16 cycles at the two
+later offsets. The permanent 0, 37 and 600 tests measured 310, 273
+and 423 cycles and completed all 24 ACKs. The check at 600 requires
+standalone delivery. A second poll or nested handler was not tested.
+
+#### Verification scope
+
+* Four banks passed 80 paced suite cases, nine busy and directed cases
+  and three standalone window tests. The window tests sampled 60,000
+  trials across seeds 1, 42 and 4294967295 with 7,064 claims. Cases
+  include missing enable, short synchronization, consumed windows,
+  pending dispatch, bad operands, return registers and source arbitration.
+* Each of 8, 16 and 32 banks passed 38 control, I/O, bookkeeping,
+  readiness, differential, clock and rejection tests plus checked
+  full_stress seed 42. All had 64 task grants, one IRQ grant and
+  24 ACKs. The router gate test is bank independent. The large checked
+  workloads have different costs. Their peaks were 2489, 3609 and 7839.
+* Twelve RAM/MT2 benchmark cases, 58 NexRT host tests, 45 static ELF
+  audits and all three pipeline variant gates passed. The disposable
+  gate copy increased host timeouts from 30 to 180 and 900 to 3600
+  seconds. No simulated cycle limits changed. StrictDoc HTML export,
+  Sphinx warnings-as-errors and manual checks passed.
+* At offset 37 replacing 7E10D5F3 in the busy hex with 00000593
+  (force miss) failed the merge assertion. 7E1155F3 (operand two)
+  failed at retirement. Six malformed transcript trials rejected
+  missing flags and corrupt counts or sums without changing prior CSVs.
+* Verilator LCOV, four-bank suite plus busy and standalone tests,
+  hit 3/3 lines and 2/2 branches in collision.svh, 140/146 and
+  93/104 in generated scheduler.svh, 526/752 and 441/802 in the
+  integrated core. Coverlet on the managed .NET 10 report path
+  measured 69.53% lines and 48.21% branches. RV32 kernel source
+  coverage and physical hardware remain unmeasured.
+
 ## MT6-006 firmware and latency measurements
 
-MT6.3 is the default paired firmware on MT6.2 RTL. Use `-DMT63=OFF`
+MT6.3 runs with `-DMT64=OFF` on MT6.2 RTL. Use `-DMT63=OFF`
 for the original MT6.2 path. Disabling MT62 or MT61_DIRECT also disables
 MT6.3. No new CSR, clock, state element or board feature is required.
 
@@ -23,8 +156,8 @@ MT6.3. No new CSR, clock, state element or board feature is required.
   runs out of line. This optimization applies to the software oracle.
   Hardware still selects the winning bank.
 
-The paired benchmark below adds `full_stress_measured` for MT6.2 and
-MT6.3. It uses the same interrupt schedule, application and RTL scoreboard
+The paired benchmark below adds `full_stress_measured` for MT6.2,
+MT6.3 and MT6.4. It uses the same interrupt schedule, application and RTL scoreboard
 as `full_stress` with RTOS_MT3_CHECK off. The CSV field
 `stress_grant_to_app` is checked and `measured_grant_to_app` excludes
 the oracle. Blank cells mean the experiment was not run for that profile.
@@ -128,7 +261,7 @@ The runner builds separate four-bank images, selects ordinary interrupts
 and writes verbose CTest logs, summary.csv and histogram.csv. Reuse the report command
 to check captured logs. Use a fresh results directory for a new run.
 RAM uses the original CPU and software context save. MT2 keeps the
-software picker with resident registers. MT6 through MT6.3 use the mt3
+software picker with resident registers. MT6 through MT6.4 use the mt3
 two-worker image with firmware selection checks disabled. Each seed
 (27, 414, 1057) injects 24 held levels relative to the last ACK.
 Corresponding phases can differ. The paced workload sleeps one tick
@@ -145,7 +278,7 @@ retirement. It omits the C++ wrapper and receiver bookkeeping.
 HANDOFF measures a separate stress image from task grant
 to the visible application store after hardware_take returns. Neither
 metric predicts application response under arbitrary workloads.
-nACK samples span issue to visible mailbox update. Histogram bins are
+ACK samples span issue to visible mailbox update. Histogram bins are
 exact cycle counts. Each row uses nearest ranks over 72 pooled IRQs.
 The p99 is the largest observation at this sample size. The parser
 checks every seed count, sum and maximum against its testbench record.
@@ -193,12 +326,12 @@ The two additional busy IRQ peaks also overlapped timer service.
 At seed 1006 the external line rose at stamp 121461. The timer trap
 at 121464 preceded MEIP at 122213. Seed 1009 entered the timer trap
 at 121535 with the line rising at 121572 and MEIP at 122284.
-These finite results leave timer and external interrupt overlap as
-the next latency issue to address. Avoid assuming a guaranteed maximum.
+These historical results identified timer and external interrupt overlap as
+the motivation for MT6.4. See the new sweep above.
 
 Reproduce the additional IRQ sweep by setting MT3_SEEDS to the
 semicolon-separated integers 1001 through 1012 in separate four-bank
-busy builds, MT63 OFF and ON. Run CTest with `-V -R '^mt3_normal_'`.
+busy builds, MT64 OFF with MT63 OFF and ON. Run CTest with `-V -R '^mt3_normal_'`.
 For a diagnostic replay add `+trace_irqs` to the printed simulator
 command. The trace logs the external level, trap, cause and active bank.
 Interpret cause only on a trap. For the task post trace add
@@ -428,7 +561,7 @@ The generated SoC exposes four active-high levels. The router and CPU
 use the same two-stage synchronized sample. Hold each line until its
 handler acknowledges it. A new claim starts scanning after the previous
 winner and wraps at source three. CSR 0x7d5 holds that source ID until
-the next accepted MEIP. Only source zero can broadcast to wait_external.
+the next accepted MEIP or successful timer-side claim. Only source zero can broadcast to wait_external.
 Sources 1 through 3 use the registered kernel handlers. Select ordinary
 routing for multiple devices. Installing the stackless fast vector
 masks pins 1 through 3 and dedicates pin zero to fast entry. There is

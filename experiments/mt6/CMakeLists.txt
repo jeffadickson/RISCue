@@ -4,6 +4,7 @@ enable_testing()
 option(MT61_DIRECT "Use direct task yield and semaphore handoff" ON)
 option(MT62 "Use bank descriptors, token reservations and priority inheritance" ON)
 option(MT63 "Reduce masked firmware work on MT6.2 hardware" ON)
+option(MT64 "Claim a late external source during ordinary timer service" ON)
 option(MT_BENCH_BUSY "Use continuously yielding workers in the mt3 image" OFF)
 # Extend the same PLAIN machine and register-preservation scoreboard.
 set(mt6_root "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -39,5 +40,19 @@ if(MT62 AND MT61_DIRECT)
     foreach(seed 1 42 4294967295)
         add_test(NAME bookkeeping_${seed} COMMAND "${state_model}" +seed=${seed}
             +verilator+coverage+file+${CMAKE_CURRENT_BINARY_DIR}/state.${seed}.dat)
+    endforeach()
+endif()
+if(MT64 AND MT63 AND MT62 AND MT61_DIRECT)
+    # One-shot control is independent of the number of resident banks.
+    set(window_model "${CMAKE_CURRENT_BINARY_DIR}/window/Vcollision_test")
+    add_custom_command(OUTPUT "${window_model}"
+        COMMAND "${VERILATOR}" --binary --timing --assert --coverage-line -j 2
+            --top-module collision_test --Mdir "${CMAKE_CURRENT_BINARY_DIR}/window"
+            -I${mt6_root} "${mt6_root}/collision_test.sv" "${mt6_root}/mt6_io.sv"
+        DEPENDS collision_test.sv collision.svh mt6_io.sv VERBATIM)
+    add_custom_target(mt64_window ALL DEPENDS "${window_model}")
+    foreach(seed 1 42 4294967295)
+        add_test(NAME window_${seed} COMMAND "${window_model}" +seed=${seed}
+            +verilator+coverage+file+${CMAKE_CURRENT_BINARY_DIR}/window.${seed}.dat)
     endforeach()
 endif()

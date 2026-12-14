@@ -126,3 +126,35 @@ if(MT62 AND MT61_DIRECT)
     hook("if (decisions<100" "if ($test$plusargs(\"full_pi\") && !inherited_seen) $fatal(1,\"no donation\");
                 if (decisions<100")
 endif()
+if(MT64 AND MT63 AND MT62 AND MT61_DIRECT)
+    hook("default: $fatal(1,\"bad probe\");" [=[20: dut.plain.mem[addr[4]>>2]=32'h7e10d2f3; // task poll
+                default: $fatal(1,"bad probe");]=])
+    hook("16,17,18,19}" "16,17,18,19,20}")
+    # Force the first held line relative to a real MTIP, independent of
+    # code placement. Sample the committed claim before state advances.
+    hook("module tb;" [=[module tb;
+    int unsigned collision_at, gap, merged;
+    bit directed, took, outstanding;
+    always @(posedge clk) took <= rst_n && dut.plain.core.impl.mt64_take;
+    initial directed=$value$plusargs("collision=%d",gap);]=])
+    hook("if (trap) case(cause)" [=[if (trap && cause==32'h80000007 && !collision_at && normal &&
+                dut.plain.mem[addr[1]>>2]!=0) collision_at=cycles;
+            if (took) begin
+                assert(normal && irq && !outstanding && !trap && `ENGINE.active==0);
+                merged++;
+                outstanding=1;
+                first+=cycles-issued;
+                $display("MERGE ack_index=%0d age=%0d",acks,cycles-issued);
+            end
+            if(outstanding) assert(!trap && `ENGINE.active==0);
+            if (trap) case(cause)]=])
+    hook("acks++;" [=[if (directed && !acks) begin
+                    if (gap<=37) assert(outstanding);
+                    if (gap>=600) assert(!outstanding);
+                    $display("COLLISION gap=%0d merged=%0d ack=%0d",gap,outstanding,cycles-issued);
+                end
+                outstanding=0;
+                acks++;]=])
+    hook("if(!irq && acks<24 &&" [=[if(!irq && acks<24 &&
+                (!directed || acks!=0 || (collision_at!=0 && cycles>=collision_at+gap)) &&]=])
+endif()

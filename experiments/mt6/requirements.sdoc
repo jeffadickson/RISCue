@@ -90,3 +90,17 @@ trigger or completion marker. Reject mismatched profile transcripts.
 Implemented by ../mt3/CMakeLists.txt, CMakeLists.txt and Benchmark.cs.
 Verify against NXR-MT6-006 with the paired commands in README.md.
 <<<
+
+[REQUIREMENT]
+UID: MT6-007
+STATUS: Draft
+TITLE: Admit an external interrupt during timer service
+STATEMENT: >>>
+Inferred for MT6.4. Permit a single serialized claim from a masked ordinary
+timer entry before dispatch. Snapshot one enabled synchronized source with
+the normal arbiter, without changing saved PC, synthesizing another trap
+or overriding fast routing. Misses leave subsequent levels pending.
+Implement in collision.cmake and overlay.cmake. Verify with collision_test.sv, direct_monitor.cmake,
+collision_0, collision_37, collision_600, reject_20 and NXR-MT6-007.
+See README.md for the benchmark scope and residual late arrivals.
+<<<

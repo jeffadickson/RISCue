@@ -950,5 +950,13 @@
     "verification": "experiments/mt3/CMakeLists.txt and experiments/mt6/Benchmark.cs, paired NexRT NXR-MT6-006 and tests/mt63/choice.cpp. See experiments/mt6/README.md.",
     "status": "experimental, simulation only",
     "priority": "should"
+  },
+  {
+    "id": "MT6-007",
+    "category": "Experimental hardware scheduling",
+    "requirement": "Allow one synchronized external claim in masked ordinary timer service without losing the tick or nesting a trap.",
+    "verification": "experiments/mt6/collision.cmake and direct_monitor.cmake, collision_0, collision_37, collision_600, reject_20, paired NexRT NXR-MT6-007. See experiments/mt6/README.md.",
+    "status": "experimental, simulation only",
+    "priority": "should"
   }
 ]

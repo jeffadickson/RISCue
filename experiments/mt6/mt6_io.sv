@@ -1,5 +1,5 @@
 // MT6-002. One hart, four 8-bit counting semaphores and four held MEIP
-// inputs. The source ID is frozen at acceptance until the next MEIP.
+// inputs. The source ID is frozen at acceptance until the next ordinary or timer-side claim.
 module mt6_io #(
     parameter int unsigned BANKS=4,
     localparam int unsigned N=BANKS-1,
