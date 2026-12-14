@@ -14,6 +14,9 @@ hook("`include \"commit.svh\"" "`include \"commit.svh\"
 if(mt4_root)
     include("${mt4_root}/overlay.cmake")
 endif()
+if(mt5_root)
+    include("${mt5_root}/overlay.cmake")
+endif()
 file(CONFIGURE OUTPUT "${out}/mt3_core.sv" CONTENT "${core}" @ONLY)
 
 file(READ "${mt2}/rtl/banks.svh" core)
@@ -22,6 +25,11 @@ hook("logic outer_pie, launched;" "logic outer_pie, launched;
 hook("12'h7c0: selected<=bank_t'(s.w.csr_value);"
      "12'h7c0: selected<=bank_t'(s.w.csr_value);
                 12'h7c8: selected<=mt3_winner;")
+if(mt5_root)
+    hook("active<=0;\n            end" "active<=mt5_take ? mt3_winner : 0;
+                if (mt5_take) selected<=mt3_winner;
+            end")
+endif()
 file(CONFIGURE OUTPUT "${out}/banks.svh" CONTENT "${core}" @ONLY)
 
 # Keep the bank-preservation and latency scoreboards identical across versions.
@@ -47,5 +55,8 @@ hook("$display(\"PASS banks=" "if (decisions<100 || idle_count==0 || changes<2 |
                 $display(\"PASS banks=")
 if(mt4_root)
     include("${mt4_root}/monitor.cmake")
+endif()
+if(mt5_root)
+    include("${mt5_root}/monitor.cmake")
 endif()
 file(CONFIGURE OUTPUT "${out}/tb.sv" CONTENT "${core}" @ONLY)

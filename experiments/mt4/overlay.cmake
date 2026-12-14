@@ -8,13 +8,14 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/rtl/scheduler.svh" "${CMAKE_CURRENT_SOURCE_DIR}/rtl/checks.svh")
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/rtl/scheduler.svh" core)
 hook("mt3_scheduler #(.BANKS(RESIDENT)) mt3("
-     "logic [RESIDENT-2:0] mt4_mask;
+     "logic [RESIDENT-2:0] mt4_mask, mt4_waiters;
       logic mt4_bad, mt4_live;
       wire mt4_write=mt3_write && s.w.csr_addr>=12'h7ca && s.w.csr_addr<=12'h7d0;
       mt4_ready #(.BANKS(RESIDENT)) readiness(
           .clk, .rst_n, .write(mt4_write), .kill(n.fatal), .pending(mt3_pending),
           .addr(s.w.csr_addr), .value(s.w.csr_value), .owner(mt3_previous),
-          .seeded(seeded[RESIDENT-1:1]), .ready(mt4_mask), .initialized(mt4_live), .invalid(mt4_bad));
+          .seeded(seeded[RESIDENT-1:1]), .ready(mt4_mask), .waiting(mt4_waiters),
+          .initialized(mt4_live), .invalid(mt4_bad));
       mt3_scheduler #(.BANKS(RESIDENT)) mt3(")
 hook(".command(s.w.csr_value)"
      ".command(mt3_dispatch ? ({s.w.csr_value[31],31'b0} | 32'(mt4_mask)) : s.w.csr_value)")

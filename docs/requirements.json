@@ -894,5 +894,13 @@
     "verification": "experiments/mt4/tests/ready.cpp, monitor.cmake and NexRT NXR-MT4-001 checked firmware. See experiments/mt4/README.md.",
     "status": "experimental, simulation only",
     "priority": "should"
+  },
+  {
+    "id": "MT5-001",
+    "category": "Experimental hardware scheduling",
+    "requirement": "The PLAIN MT5 overlay shall advance periodic time autonomously, retain deferred expiries and redirect a drained ordinary external interrupt into a winning masked waiter while preserving incumbent ties and the separate fast route.",
+    "verification": "experiments/mt5/tests/clock.cpp, monitor.cmake, full_burst and NexRT NXR-MT5-001. See experiments/mt5/README.md.",
+    "status": "experimental, simulation only",
+    "priority": "should"
   }
 ]

@@ -10,9 +10,10 @@ module mt4_ready #(
     input logic [$clog2(BANKS+2)-1:0] owner,
     input logic [SLOTS-1:0] seeded,
     output logic [SLOTS-1:0] ready,
+    output logic [SLOTS-1:0] waiting,
     output logic initialized, invalid
 );
-    logic [SLOTS-1:0] sleeping, waiting;
+    logic [SLOTS-1:0] sleeping;
     logic [31:0] deadline[0:SLOTS-1];
     logic [31:0] now;
     wire [31:0] delta=value-now;

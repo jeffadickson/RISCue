@@ -1,0 +1,19 @@
+[DOCUMENT]
+TITLE: RISCue MT5 periodic time and direct event dispatch
+UID: RISCUE-MT5
+
+[REQUIREMENT]
+UID: MT5-001
+STATUS: Draft
+TITLE: Autonomous expiry and masked waiter handoff
+STATEMENT: >>>
+Inferred from MT4-001 and NXR-MT5-001. The PLAIN overlay shall count
+periods independently of the active bank, defer publication across
+masked operations and retain a timer request until acceptance. A drained
+ordinary external interrupt may directly activate only a masked armed
+waiter that wins nonrotating selection with no pending timer or selection.
+Preserve incumbent ties and the fast route. Reject zero and repeated arms.
+Implementation in rtl/mt5_clock.sv, rtl/dispatch.svh and overlay.cmake.
+Verify with tests/clock.cpp, monitor.cmake and NexRT examples/mt2.cpp.
+See README.md for simulation evidence and remaining limitations.
+<<<
