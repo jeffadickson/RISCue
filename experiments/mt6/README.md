@@ -5,7 +5,7 @@ Use `experimental/mt6` in both RISCue and NexRT. The paired
 The experimental branch descends from RISCue 62b6c83 and NexRT e155075.
 Use the standard CPU and scheduler targets for production builds.
 
-## MT6-001 and MT6-002 protocol
+## MT6-001 through MT6-003 protocol
 
 This opt-in RV32IM Zicsr PLAIN simulation reuses MT5's periodic time,
 MT4's deadline comparisons and the MT3 selector. New state includes a
@@ -58,15 +58,31 @@ Bits 1 through 0 select the counter and bit 2 selects post when set,
 take otherwise. Nonzero reserved bits, empty takes and full posts fail
 without changing tokens. Read back one on success and zero on failure.
 The NexRT wrapper masks interrupts across the command and status read.
-ISR use is nonblocking. Timed task waits retry after one tick of sleep.
-Posting does not directly schedule a blocked consumer or promise FIFO order.
+ISR use is nonblocking. After an empty take, NexRT can install a
+deadline and write the slot to CSR 0x7d7 for the selected sleeping bank
+before dispatch. This one-shot arm excludes external event waits.
+While any such waiter is live, external interrupts enter bank zero so
+the callback can update the scheduler before the next selection.
+
+An accepted post chooses the next matching sleeper in circular bank
+order, independently per slot. On the retirement edge it sets the ready
+bit and cancels the deadline. A previously published expiry wins.
+The token goes directly to the grantee and never enters the counter.
+Read 0x7d7 before the next command for the grant mask in bits 30..0
+and the bank-zero indicator in bit 31. NexRT mirrors the grant under
+the interrupt lock. A higher-priority waiter runs before the posting
+task returns. Other grantees keep their token until scheduled.
 
 The checked full_stress image runs a lower-priority worker without ECALLs,
 repeatedly expires a higher-priority worker and presents six groups of
 four simultaneous interrupt levels. Each handler checks its source and
 posts one token. The receiver checks all 24 tokens, empty takes and a
-bounded timeout. The monitor requires at least 16 busy handoffs and
-checks the interrupted registers on restoration.
+bounded timeout. It also requires 64 successive posts across four slots
+to preempt the sender. The monitor checks the ready mask at the next
+clock sample, 66 arms, one interrupt grant, 64 task grants, at least
+16 busy handoffs and the interrupted registers on restoration.
+Only the 32-bank full_stress image disables loop unrolling at -O3
+to fit the 0x7f00-byte RAM with the 4096-byte boot reserve.
 
 ## Replay
 
@@ -96,7 +112,63 @@ The checked burst and event profiles also exercise the existing
 ordinary and fast interrupt monitors. Seeded differential, clock
 and readiness models use 1, 42 and 4294967295.
 
-## MT6-002 simulation evidence
+## MT6-003 simulation evidence
+
+Paired changes based on RISCue 1e92965 and NexRT 080b4e2. Run the
+four-bank commands above with Verilator 5.048 and Clang 19 on Linux.
+For each additional width, set BANKS to 8, 16 or 32, build the same
+MT6 target and run the 25 non-firmware checks. From each build
+directory run the following after verifying the directory exists.
+
+```bash
+set -eu
+test -d mt6/io
+ctest -V -R '^(io_|clock_|readiness_|differential_|reject_)'
+for seed in $(seq 1001 1064); do
+  mt6/io/Vmt6_io "$seed" mt6/sweep.dat
+done
+i=mt6/periodic/resident/shared
+test -d "$i/obj"
+timeout 900 "$i/obj/Vtb" +image="$i/full_stress.hex" \
+  +symbols="$i/full_stress.sym" +seed=42 +normal +full_stress \
+  +verilator+coverage+file+"$i/stress42.dat"
+```
+
+Each standalone model now receives the configured bank count.
+The oracle walks a per-slot ring independently of the RTL mask logic.
+It checks a killed post, a duplicate arm, counter limits, expiration,
+stealing a reserved token and repeated rearming under contention.
+With seed 42 at four banks the following individual mutations failed
+at the indicated step. Clear the recorded grant (101551), also
+increment the counter (101552), ignore rotation (101553), or retain
+expired candidates (101554).
+
+All 58 four-bank cases passed, including stress seeds 27, 414 and
+1057. The wider builds passed 25 checks and one integrated stress
+run each (seed 42). The IO tests were rerun after enabling width
+selection in their standalone target. All six firmware stress runs
+each observed 64 preempting task grants, one IRQ grant, one timeout
+and 24 IRQ acknowledgements. The 32-bank stress ELF ended BSS at
+0x66b0, below the boot stack at 0x6f00. All 28 ELF audits passed.
+
+| Banks | Busy preemptions per run | Standalone grants | Ready branches | Scheduler branches |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | 17 | 299292 | 109/116 | 20/20 |
+| 8 | 17 | 362768 | 108/116 | 18/20 |
+| 16 | 17 | 401221 | 108/116 | 18/20 |
+| 32 | 25 | 422736 | 108/116 | 18/20 |
+
+The 67 seeds per width (1, 42, 4294967295 and 1001 through 1064)
+covered 54016472 model steps and 1486017 grants. Verilator coverage
+combines only the first three standalone seeds with the clock, readiness
+and integrated runs for that width. At each width mt6_io.sv covered
+43/43 lines and 126/126 branch points, mt4_ready.sv covered 46/47
+lines and scheduler.svh covered 26/26 lines. The four-bank generated
+CPU covered 251/358 lines and 221/395 branch points. Target C++ was
+uninstrumented. These results apply to simulation. They establish
+neither a worst-case latency bound nor FPGA timing.
+
+## Historical MT6-002 simulation evidence
 
 Paired changes based on RISCue 8caef09 and NexRT bd2b457. Ubuntu 24.04
 under WSL with Verilator 5.048, Clang and LLD 19.1.1, C++20 and

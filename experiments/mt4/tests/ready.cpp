@@ -20,6 +20,7 @@ void check(bool ok,const char* why) {
 }
 struct Fixture {
     Vmt4_ready hw;
+    Fixture() { hw.grant=0; } // Baseline MT4 has no semaphore device.
     uint64_t time{},deadline[slots]{};
     uint32_t ready{},events{};
     bool live{};

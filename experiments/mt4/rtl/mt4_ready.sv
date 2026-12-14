@@ -9,11 +9,15 @@ module mt4_ready #(
     input logic [31:0] value,
     input logic [$clog2(BANKS+2)-1:0] owner,
     input logic [SLOTS-1:0] seeded,
+    input logic [SLOTS-1:0] grant,
+    output logic [SLOTS-1:0] sleepers,
     output logic [SLOTS-1:0] ready,
     output logic [SLOTS-1:0] waiting,
     output logic initialized, invalid
 );
     logic [SLOTS-1:0] sleeping;
+    // External-event waiters never receive a semaphore token.
+    assign sleepers=sleeping & ~waiting;
     logic [31:0] deadline[0:SLOTS-1];
     logic [31:0] now;
     wire [31:0] delta=value-now;
@@ -44,6 +48,10 @@ module mt4_ready #(
             sleeping<='0;
             waiting<='0;
             for (int i=0;i<SLOTS;i++) deadline[i]<=0;
+        end else if (|grant && !kill) begin
+            assert(!write && !pending && $onehot(grant) && (grant & sleepers)==grant);
+            ready<=ready | grant;
+            sleeping<=sleeping & ~grant;
         end else if (write && !kill && !invalid) begin
             case (addr)
                 INIT: begin initialized<=1; ready<=value[SLOTS-1:0]; end

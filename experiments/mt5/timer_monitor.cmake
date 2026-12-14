@@ -23,7 +23,21 @@ if(mt6_root)
     # Keep the remaining levels asserted across each ACK. The firmware
     # checks the source ID and drains one counter per line.
     hook("module tb;" [=[module tb;
-    int unsigned busy_timers;
+    int unsigned busy_timers, task_grants, irq_grants, sem_arms;
+    logic [`MT2_BANKS-2:0] expected_grant;
+    always @(posedge clk) if (rst_n && !fatal) begin
+        // Check the registered ready bit on the very next sample, even
+        // when a timer expiry is nowhere near the grant.
+        if (|expected_grant)
+            assert((dut.plain.core.impl.mt4_mask & expected_grant)==expected_grant);
+        expected_grant=dut.plain.core.impl.mt6_grant;
+        if (dut.plain.core.impl.mt6_arm) sem_arms++;
+        if (|expected_grant) begin
+            assert($onehot(expected_grant));
+            if (dut.plain.core.impl.active==0) irq_grants++;
+            else task_grants++;
+        end
+    end
     // The empty-pipeline path can trap in the first pending cycle.
     always @(posedge clk) if (rst_n && !fatal && dut.plain.core.impl.devices.accept)
         assert(dut.plain.core.impl.devices.pending);
@@ -36,8 +50,13 @@ if(mt6_root)
         busy_timers++;
     end]=])
     hook(".external_irq(irq)" ".external_irq(pins)")
+    hook("if(!irq && acks<24 &&" "if(!irq && acks<24 &&
+                (!stress || acks!=0 || dut.plain.core.impl.mt6_blocked) &&")
     hook("irq=0;\n                seed=" "irq=stress && acks%4!=0;\n                if (irq) issued=cycles;\n                seed=")
     hook("$display(\"PASS banks=" [=[if (stress && busy_timers<16) $fatal(1,"missing running preemption");
+                if (stress && (task_grants!=64 || irq_grants!=1 || sem_arms!=66))
+                    $fatal(1,"semaphore transaction count mismatch");
+                $display("GRANTS task=%0d irq=%0d arms=%0d",task_grants,irq_grants,sem_arms);
                 $display("MT6 busy=%0d",busy_timers);
                 $display("PASS banks=]=])
     hook("if (dut.plain.core.impl.mt5_take) begin" "if (dut.plain.core.impl.mt5_event) begin")

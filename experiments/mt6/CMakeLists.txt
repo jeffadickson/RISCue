@@ -8,6 +8,7 @@ set(io_model "${CMAKE_CURRENT_BINARY_DIR}/io/Vmt6_io")
 add_custom_command(OUTPUT "${io_model}"
     COMMAND "${VERILATOR}" --cc --exe --build --assert --coverage-line -j 2
         --top-module mt6_io --Mdir "${CMAKE_CURRENT_BINARY_DIR}/io"
+        -GBANKS=${BANKS} -CFLAGS "-DIO_BANKS=${BANKS}"
         "${mt6_root}/mt6_io.sv" "${mt6_root}/io_test.cpp"
     DEPENDS mt6_io.sv io_test.cpp VERBATIM)
 add_custom_target(mt6_io_test ALL DEPENDS "${io_model}")

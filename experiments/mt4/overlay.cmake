@@ -12,6 +12,7 @@ hook("mt3_scheduler #(.BANKS(RESIDENT)) mt3("
       logic mt4_bad, mt4_live;
       wire mt4_write=mt3_write && s.w.csr_addr>=12'h7ca && s.w.csr_addr<=12'h7d0;
       mt4_ready #(.BANKS(RESIDENT)) readiness(
+          .grant('0), .sleepers(),
           .clk, .rst_n, .write(mt4_write), .kill(n.fatal), .pending(mt3_pending),
           .addr(s.w.csr_addr), .value(s.w.csr_value), .owner(mt3_previous),
           .seeded(seeded[RESIDENT-1:1]), .ready(mt4_mask), .waiting(mt4_waiters),

@@ -32,3 +32,18 @@ invalid, empty-take and full-post commands without modifying tokens.
 Verify overlay.cmake and mt6_io.sv with io_test.cpp, the MT5 timer
 monitor and NXR-MT6-002 full_stress. See README.md for evidence.
 <<<
+
+[REQUIREMENT]
+UID: MT6-003
+STATUS: Draft
+TITLE: Transfer a posted token at retirement
+STATEMENT: >>>
+On an accepted post to a counter with armed sleepers, select exactly
+one matching bank in per-counter rotating order, remove its timeout
+and set its ready bit at the same clock edge. Do not increment the
+counter. Exclude previously expired, cancelled and external waits.
+An invalid arm or killed operation shall not grant a token.
+Implementation in mt6_io.sv, overlay.cmake and ../mt4/rtl/mt4_ready.sv.
+Verify via io_test.cpp, ../mt5/timer_monitor.cmake and NXR-MT6-003.
+See README.md for the simulation scope.
+<<<

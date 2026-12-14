@@ -1,4 +1,4 @@
-// MT6-002. Exercise the actual RTL with an independent queue-order oracle.
+// MT6-002/003. Exercise the actual RTL with an independent queue-order oracle.
 #include "Vmt6_io.h"
 #include "verilated_cov.h"
 #include <array>
@@ -27,6 +27,7 @@ int main(int argc,char** argv) {
         dut.clk=0; dut.eval();
     };
     dut.rst_n=0;
+    dut.arm=dut.owner=dut.sleepers=0;
     dut.accept=dut.kill=dut.command=dut.pins=0;
     edge();
     dut.rst_n=1;
@@ -75,6 +76,90 @@ int main(int argc,char** argv) {
     // Drain through empty to reveal latent count corruption on rejected ops.
     for (unsigned i=0;i<4;++i)
         for (unsigned j=0;j<256;++j) step(i,0,true,false,false);
+    // MT6-003. Model three application banks as independent subscriptions,
+    // scanning in ring order rather than using the RTL's mask arithmetic.
+    // Standalone mutation builds use the RTL default of four banks.
+#ifndef IO_BANKS
+#define IO_BANKS 4
+#endif
+    constexpr unsigned slots=IO_BANKS-1;
+    static_assert(slots>=3 && slots<=31);
+    std::array<int,slots> waiting;
+    waiting.fill(-1);
+    std::array<unsigned,4> cursor{};
+    unsigned reserved=0, handoffs=0;
+    dut.accept=0;
+    dut.pins=0;
+    auto transfer=[&](unsigned bank,unsigned op,bool arm,bool kill,unsigned expired) {
+        ++elapsed;
+        dut.command=!arm;
+        dut.arm=arm;
+        dut.owner=bank;
+        dut.operand=op;
+        dut.kill=kill;
+        unsigned asleep=0;
+        for (unsigned i=0;i<slots;++i) {
+            if (expired & (1u<<i)) waiting[i]=-1;
+            if (waiting[i]>=0) asleep|=1u<<i;
+        }
+        if (arm && bank>=1 && bank<=slots) asleep|=1u<<(bank-1);
+        dut.sleepers=asleep;
+        dut.eval();
+        const unsigned slot=op%4;
+        const bool invalid=arm && (!bank || bank>slots || op>3 ||
+            waiting[bank-1]>=0 || tokens[slot]);
+        check(dut.invalid_arm==invalid);
+        unsigned chosen=0;
+        if (!arm && op>=4 && op<8) {
+            for (unsigned offset=0;offset<slots;++offset) {
+                const unsigned i=(cursor[slot]+offset)%slots;
+                if (waiting[i]==int(slot)) { chosen=i+1; break; }
+            }
+        }
+        check(dut.grant==(chosen ? 1u<<(chosen-1) : 0));
+        if (!kill && !invalid) {
+            if (arm) waiting[bank-1]=int(slot);
+            else {
+                reserved=chosen ? 1u<<(chosen-1) : 0;
+                if (chosen) {
+                    waiting[chosen-1]=-1;
+                    cursor[slot]=chosen%slots;
+                    ++handoffs;
+                    status=true;
+                } else {
+                    auto& value=tokens[slot];
+                    const int next=int(value)+(op>=4 ? 1 : -1);
+                    status=op<8 && next>=0 && next<=255;
+                    if (status) value=unsigned(next);
+                }
+            }
+        }
+        edge();
+        check(dut.success==status && dut.last_grant==reserved);
+    };
+    // Duplicate and malformed arms, a killed post, rearm before peers
+    // run, then expiry winning over a subsequent release.
+    transfer(0,0,true,false,0);
+    transfer(1,0,true,false,0);
+    transfer(1,1,true,false,0);
+    transfer(2,0,true,false,0);
+    transfer(3,0,true,false,0);
+    transfer(0,4,false,true,0);
+    transfer(0,4,false,false,0);
+    transfer(1,0,true,false,0);
+    transfer(0,4,false,false,0);
+    transfer(0,4,false,false,4);
+    // Leave at least one clearing edge after an expiry before rearming.
+    for (unsigned i=0;i<100000;++i) {
+        const unsigned mode=rng()%8;
+        const unsigned bank=1+rng()%slots;
+        const unsigned slot=rng()%4;
+        const unsigned expired=mode==0 ? rng() & ((1u<<slots)-1) : 0;
+        const bool arm=mode>=5;
+        const unsigned op=arm ? slot : (mode>=3 ? slot+4 : slot);
+        transfer(bank,op,arm,!expired && rng()%19==0,expired);
+    }
+    std::printf("MT6 handoffs=%u\n",handoffs);
     dut.final();
     VerilatedCov::write(argv[2]);
     std::printf("MT6 IO PASS seed=%u steps=%u claims=%u\n",seed,elapsed,grants);

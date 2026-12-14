@@ -918,5 +918,13 @@
     "verification": "experiments/mt6/requirements.sdoc, mt6_io.sv, io_test.cpp, overlay.cmake and NexRT NXR-MT6-002 full_stress. See experiments/mt6/README.md.",
     "status": "experimental, simulation only",
     "priority": "should"
+  },
+  {
+    "id": "MT6-003",
+    "category": "Experimental hardware scheduling",
+    "requirement": "A posted semaphore token shall release exactly one eligible matching MT6 sleeper on the retirement edge, with per-channel round-robin arbitration and no duplicate counter credit.",
+    "verification": "experiments/mt6/io_test.cpp, experiments/mt5/timer_monitor.cmake and NexRT NXR-MT6-003 full_stress. See experiments/mt6/README.md.",
+    "status": "experimental, simulation only",
+    "priority": "should"
   }
 ]

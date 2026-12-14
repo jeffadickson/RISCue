@@ -10,6 +10,7 @@ hook("n.irq_meta=external_irq;n.irq_sync=s.irq_meta;"
      "n.irq_meta=0;n.irq_sync=mt6_pending;")
 hook("12'h7d3:begin" "12'h7d5:begin csr_read=32'(mt6_claim);csr_ro=1;end
       12'h7d6:begin csr_read=32'(mt6_success);end
+      12'h7d7:begin csr_read=32'(mt6_last) | (active==0 ? 32'h80000000 : 0);end
       12'h7d4:begin csr_read=mt6_timer ? 32'(mt4_mask) : 0;csr_ro=1;end
       12'h7d3:begin")
 set(pipeline6 "${core}")
@@ -18,11 +19,19 @@ hook("wire mt5_offer=" [=[// The legacy stackless fast vector owns only pin zero
 wire [3:0] mt6_pins=fast_vector==0 ? external_irq : external_irq & 4'b0001;
 wire [1:0] mt6_source,mt6_claim;
 wire mt6_success,mt6_pending;
-mt6_io devices(.clk, .rst_n, .kill(n.fatal), .pins(mt6_pins),
+wire [RESIDENT-2:0] mt6_grant,mt6_last,mt6_sleepers;
+wire mt6_blocked,mt6_invalid;
+wire mt6_arm=mt3_write && s.w.csr_addr==12'h7d7;
+mt6_io #(.BANKS(RESIDENT)) devices(.clk, .rst_n, .kill(n.fatal), .pins(mt6_pins),
+    .arm(mt6_arm), .owner(mt3_previous), .sleepers(mt6_sleepers),
+    .grant(mt6_grant), .last_grant(mt6_last), .blocked(mt6_blocked), .invalid_arm(mt6_invalid),
     .command(mt3_write && s.w.csr_addr==12'h7d6), .operand(s.w.csr_value),
     .accept(n.trap_pulse && n.mcause==32'h8000000b),
     .selected(mt6_source), .claimed(mt6_claim), .success(mt6_success), .pending(mt6_pending));
-wire mt5_offer=mt6_source==0 && ]=])
+// A callback which can grant a semaphore must enter bank zero so that
+// the scheduler compares all releases before choosing the return bank.
+wire mt5_offer=!mt6_blocked && mt6_source==0 && ]=])
+hook(".grant('0), .sleepers()" ".grant(mt6_grant), .sleepers(mt6_sleepers)")
 hook("wire [31:0] mt5_command=" [=[// Only a newly ready sleeper is known to resume in sleep_for.
 // Remember the old set on first publication. Any trap consumes or
 // invalidates this snapshot before another timer can use it.
@@ -45,4 +54,10 @@ wire mt5_event=mt5_offer")
 hook("mt5_receiver<=mt5_take ?" "mt5_receiver<=mt5_event ?")
 hook(".write(mt4_write || mt5_tick || mt5_take)" ".write(mt4_write || mt5_tick || mt5_event)")
 file(CONFIGURE OUTPUT "${out}/scheduler.svh" CONTENT "${core}" @ONLY)
+file(READ "${out}/checks.svh" core)
+string(APPEND core "
+if (mt6_invalid || (mt6_arm && (active!=0 || mt3_pending)) ||
+    (|mt6_grant && (mt3_pending || mt4_write || mt5_tick || mt5_event))) n.fatal=1;
+")
+file(CONFIGURE OUTPUT "${out}/checks.svh" CONTENT "${core}" @ONLY)
 set(core "${pipeline6}")
