@@ -1,13 +1,60 @@
-# MT6.1 direct bank switching, timer preemption and hardware I/O
+# MT6.2 direct bank switching, timer preemption and hardware I/O
 
 Use `experimental/mt6` in both RISCue and NexRT. The paired
 `experimental/hardware-scheduler` branches preserve the MT5 baseline.
 The experimental branch descends from RISCue 62b6c83 and NexRT e155075.
 Use the standard CPU and scheduler targets for production builds.
 
+## MT6-005 resident bookkeeping
+
+MT6.2 is the paired default. Use `-DMT62=OFF` for MT6.1 or
+`-DMT61_DIRECT=OFF` for MT6. All additions are in the build-local PLAIN
+overlay. No protected state, new clock domain or memory port is implied.
+The testbench and standalone models reuse the existing Verilator graph.
+The bank index already selects the GPR file, so this experiment extends
+the same retirement logic without another scheduler or an MMIO driver.
+
+| Machine CSR | Contract |
+| --- | --- |
+| 0x7da | Active Thread pointer. Zero in kernel and fast banks. |
+| 0x7db, 0x7dc | Inclusive SP floor and top in bytes. |
+| 0x7dd, 0x7de | Active cycles low and high, modulo 2^64, high-low-high read. |
+| 0x7df | Masked CSRRW with zero returns and clears this task's credit. |
+| 0x7e0 | Masked CSRRWI 1 requests the mutex and 2 releases it. Returns prior owner bank or zero. |
+
+Bank zero writes identity and limits for the selected bank before PC
+publication. Initial SP must match top. Subsequent SP writes are checked
+before retiring, including the idle bank. Bounds do not police arbitrary
+stores. NexRT keeps its four guard words. The counter charges a nonfatal
+clock edge to the pre-edge resident bank, including stalls and refill
+but excluding fast and kernel execution. It is independent of the
+existing kernel metrics, whose attribution includes trap overhead.
+
+A posted grant sets one pending bit at retirement. Duplicate grants are
+fatal. A timed take claims its bit in one instruction after resumption.
+Ready and state mirrors are still required. The checked oracle and
+multi-wake timer work can scan tasks. MT6.1 already used constant-time
+software reservation bits, so the change moves ownership into RTL.
+
+One nonrecursive mutex tracks a donor set by bank until owner release.
+Contenders remain runnable and yield between retries. The MT3 tournament
+uses the maximum live donor and owner base priorities. The independent
+software mirror serves snapshots and checked comparisons. Unlock clears
+donations before rescheduling. No nested locks, owner death, blocking
+owners, cancellation, fairness guarantee or multiprocessor protocol.
+The combinational maximum and indexed state can affect timing and area.
+No FPGA frequency or resource claim follows from these simulations.
+
+Use CTest filters `^full_pi_` for priority inversion, recursion, nonowner
+release and cycle reads, `^reject_1[789]$` for bounds and invalid command
+probes and `^bookkeeping_` for randomized grant, cancellation, ownership
+and counter checks. Run the complete suite to include earlier timer,
+routing, context and semaphore tests.
+
+
 ## MT6-004 direct commands
 
-The paired `riscue-mt6` simulation enables MT6.1 by default. Configure
+The paired `riscue-mt6` simulation enables direct switching by default. Configure
 `-DMT61_DIRECT=OFF` to run the MT6 firmware on the same CPU. Both reuse
 the MT3 priority and rotation tournament, MT4 ready mask, MT5 periodic
 clock and MT6 grant arbitration. New state in direct.svh is unprotected
@@ -52,15 +99,15 @@ dotnet run --file experiments/mt6/Benchmark.cs -- --report "$results"
 ```
 
 The runner builds separate four-bank images, selects ordinary interrupts
-and writes verbose CTest logs and summary.csv. Reuse the report command
+and writes verbose CTest logs, summary.csv and histogram.csv. Reuse the report command
 to check captured logs. Use a fresh results directory for a new run.
 RAM uses the original CPU and software context save. MT2 keeps the
-software picker with resident registers. MT6 and MT6.1 use the mt3
+software picker with resident registers. MT6, MT6.1 and MT6.2 use the mt3
 two-worker image with firmware selection checks disabled. Each seed
 (27, 414, 1057) injects 24 held levels relative to the last ACK.
 Corresponding phases can differ. The paced workload sleeps one tick
 every eighth iteration (128 iterations total). MT_BENCH_BUSY enables
-512 iterations with a yield each time. MT6.1 tests require at least
+512 iterations with a yield each time. Direct builds require at least
 400 direct transfers out of 512 and zero idle or sleep activity here.
 Fast-route regression tests force the first interrupt during kernel
 service to retain nesting coverage as ECALLs become rarer.
@@ -72,6 +119,72 @@ retirement. It omits the C++ wrapper and receiver bookkeeping.
 HANDOFF measures an independent checked stress image from task grant
 to the visible application store after hardware_take returns. Neither
 metric predicts application response under arbitrary workloads.
+nACK samples span issue to visible mailbox update. Histogram bins are
+exact cycle counts. Each row uses nearest ranks over 72 pooled IRQs.
+The p99 is the largest observation at this sample size. The parser
+checks every seed count, sum and maximum against its testbench record.
+Earlier logs without ACK_SAMPLE records require a fresh run.
+
+### MT6.2 results on 2026-12-14
+
+Paired changes over RISCue ba6b057 and NexRT 40794c5. Fresh four-bank
+ordinary IRQ runs, three seeds per row. Cycle fields are simulated.
+ACK percentiles are exact nearest ranks, with p99 equal to peak here.
+
+| Profile | Mean paced cycles | Mean busy cycles | Busy iterations per million | Busy ACK mean | p50 | p95 | p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| RAM software | 423963.67 | 917830.67 | 557.84 | 1246.28 | 1226 | 1999 | 2704 |
+| MT2 banked software | 423503.00 | 596789.00 | 857.92 | 741.49 | 731 | 1178 | 1471 |
+| MT6 | 422787.00 | 393174.00 | 1302.22 | 574.46 | 538 | 889 | 908 |
+| MT6.1 | 422864.00 | 275026.67 | 1861.64 | 431.67 | 407 | 648 | 659 |
+| MT6.2 | 423127.67 | 272991.33 | 1875.52 | 456.36 | 426 | 658 | 854 |
+
+Busy throughput reached 3.362 times RAM and 2.186 times banked software.
+The extra 0.75% over MT6.1 coincided with three more direct yields over
+1536 attempts (1515 total, eight cycles each). Interrupt phases differ.
+Paced throughput was within 0.3% of RAM. Paced ACK mean was 351.49
+cycles versus 989.17 for RAM. Isolate IRQ phase and checked oracle costs
+before attributing individual latency changes to specific circuitry.
+
+The checked image measured 192 task posts per design. MT6.2 averaged
+1450 cycles from grant to application versus 1274.19 on MT6.1 and
+1917.56 on MT6. Its peak was 1450 versus 2818 and 3446 respectively.
+Direct transfer itself took eight cycles. The checked path includes
+software priority comparisons and guard validation.
+
+#### Verification scope
+
+* Verilator 5.048, Clang 19 RV32IM Zicsr ILP32, C++20, -O3 with loop
+  and SLP vectorization enabled. No SIMD claim. The 32-bank full_stress
+  build additionally disables loop unrolling. All 45 ELF audits passed.
+* Four banks passed 73 original and extended cases plus three new
+  bookkeeping cases in a separate build. Six busy fast/ordinary cases
+  passed. The inversion profile passed both routes for all three seeds.
+  Each of 8, 16 and 32 banks passed 34 component/probe tests plus the
+  three bookkeeping cases and one normal full_stress run at seed 42.
+  At those widths the latter took 1647331, 1803215 and 3826267 cycles,
+  with 17, 17 and 27 running timer preemptions and 64 grants each.
+* Reproduce with the paired Ninja build, BANKS set to each width,
+  MT3_SEEDS=42 for wide full_stress_normal_42, and the default seeds
+  for the four-bank suite. The standalone bookkeeping model exercised
+  50000 transitions per width and seed (1, 42, 4294967295). Removing
+  the donor bit update in a disposable four-bank build failed seed 42
+  at simulation time 84. Five damaged ACK logs were rejected without
+  replacing summary.csv. The report command consumed separately built
+  CTest logs. The full automated build command was not run end to end.
+* Verilator line/branch points in the standalone bookkeeping include
+  were 22/24 and 14/14 at each width. The standalone test seeds identity
+  only. Integrated bounds logic is emitted into scheduler.svh and
+  checks.svh. Across four-bank paced and busy build paths the generated
+  selector hit 101/104 and 90/96 points, including duplicate source paths.
+  Coverlet report-only coverage was 72.54% lines and 53.57% branches.
+  No RV32 C++ source coverage, formal proof or physical timing results.
+* The three baseline pipeline variants passed including 24 replay cases.
+  Disposable host wrappers allowed 180 s per replay and 3600 s per group.
+  Simulation cycle limits stayed unchanged. StrictDoc and Sphinx passed.
+  NexRT host tests passed 57/58 initially. The dual_gate timeout passed
+  in isolation in 14.01 s with its original 20 s limit after two more
+  CTest timeouts under load.
 
 ### MT6.1 comparison on 2026-12-14
 

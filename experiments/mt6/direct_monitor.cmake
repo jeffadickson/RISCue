@@ -79,3 +79,27 @@ hook("held_result=`MT3.mt3_pending;" "direct_refill=`MT3.mt61_refill;
     held_result=`MT3.mt3_pending;")
 file(CONFIGURE OUTPUT "${out}/monitor.svh" CONTENT "${core}" @ONLY)
 set(core "${tb61}")
+if(MT62 AND MT61_DIRECT)
+    hook("default: $fatal(1,\"bad probe\");" [=[17: dut.plain.mem[addr[4]>>2]=32'h00000113; // sp=0
+                18: dut.plain.mem[addr[4]>>2]=32'h01010113; // sp above initial top
+                19: dut.plain.mem[addr[4]>>2]=32'h7e01d2f3; // invalid lock op
+                default: $fatal(1,"bad probe");]=])
+    hook("probe inside {5,6,10,11,16}" "probe inside {5,6,10,11,16,17,18,19}")
+endif()
+if(MT62 AND MT61_DIRECT)
+    # Count cycles independently using the visible bank, including idle but
+    # excluding kernel and fast handler. Check the pre-edge register values.
+    hook("module tb;" [=[module tb;
+    longint unsigned expected_cycles[0:`MT2_BANKS+1];
+    bit inherited_seen;
+    always @(posedge clk) if (rst_n && !fatal && probe==0) begin
+        for (int b=1;b<=`MT2_BANKS;b++)
+            assert(dut.plain.core.impl.residency[b]==expected_cycles[b]);
+        if (dut.plain.core.impl.active inside {[1:`MT2_BANKS]})
+            expected_cycles[dut.plain.core.impl.active]++;
+        if (|dut.plain.core.impl.donors && dut.plain.core.impl.active==
+            dut.plain.core.impl.mutex_owner) inherited_seen=1;
+    end]=])
+    hook("if (decisions<100" "if ($test$plusargs(\"full_pi\") && !inherited_seen) $fatal(1,\"no donation\");
+                if (decisions<100")
+endif()

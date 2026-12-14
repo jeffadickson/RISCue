@@ -934,5 +934,13 @@
     "verification": "experiments/mt6/direct_test.sv and direct_monitor.cmake, paired NexRT NXR-MT6-004 and Benchmark.cs. See experiments/mt6/README.md.",
     "status": "experimental, simulation only",
     "priority": "should"
+  },
+  {
+    "id": "MT6-005",
+    "category": "Experimental hardware scheduling",
+    "requirement": "MT6.2 shall bind identity, SP bounds and active cycles to the resident bank, reserve grants until claimed, and inherit the highest contender priority until resident mutex release.",
+    "verification": "experiments/mt6/bookkeeping.svh and bookkeeping.cmake, direct_monitor.cmake, paired NexRT NXR-MT6-005 and Benchmark.cs. See experiments/mt6/README.md.",
+    "status": "experimental, simulation only",
+    "priority": "should"
   }
 ]

@@ -109,6 +109,7 @@ module tb;
                 if(dut.plain.mem[addr[0]>>2]!=acks+1) $fatal(1,"wrong ACK count");
                 acks++;
                 entry=cycles-issued;
+                $display("ACK_SAMPLE cycles=%0d",entry);
                 total+=entry;
                 if(entry>peak) peak=entry;
                 irq=0;

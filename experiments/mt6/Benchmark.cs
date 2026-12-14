@@ -35,10 +35,11 @@ static int Compare(string[] args)
     var output = Path.GetFullPath(args[^1]);
     if (!report && (!File.Exists(Path.Combine(cpu, "experiments/mt6/direct.svh")) ||
         !File.Exists(Path.Combine(os, "examples/mt2.cpp"))))
-        throw new IOException("Missing paired MT6.1 checkouts.");
-    string[] designs = ["RAM", "MT2", "MT6", "MT6.1"];
+        throw new IOException("Missing paired MT6.2 checkouts.");
+    string[] designs = ["RAM", "MT2", "MT6", "MT6.1", "MT6.2"];
     string[] seeds = ["27", "414", "1057"];
     var rows = new List<string>();
+    var histogram = new List<string> { "workload,design,ack_cycles,frequency" };
     foreach (bool busy in new[] { false, true })
     {
         var work = busy ? "busy" : "paced";
@@ -57,6 +58,7 @@ static int Compare(string[] args)
                     "-DRISCUE_ROOT=" + cpu, "-DBANKS=4", "-DMT_BENCH_BUSY=" + (busy ? "ON" : "OFF"),
                     "-D" + (software ? "MT2" : "MT3") + "_SEEDS=" + string.Join(';', seeds) };
                 if (!software) config.Add("-DMT61_DIRECT=" + (design == "MT6" ? "OFF" : "ON"));
+                if (!software) config.Add("-DMT62=" + (design == "MT6.2" ? "ON" : "OFF"));
                 Run("cmake", config);
                 Run("cmake", ["--build", build, "-j", "3", "--target", software ? "ram" : "mt3",
                     software ? "mt2" : "full_stress"]);
@@ -66,12 +68,27 @@ static int Compare(string[] args)
             }
             var lines = File.ReadAllLines(log);
             var samples = new List<Sample>();
+            var latencies = new List<int>();
             foreach (var seed in seeds)
             {
                 var name = $"{prefix}_{seed}";
-                samples.Add(Parse(Record(lines,name), design, busy));
+                var record = Record(lines, name);
+                var sample = Parse(record, design, busy);
+                var times = record.Where(s => s.Contains("ACK_SAMPLE ", StringComparison.Ordinal))
+                    .Select(s => Field(s, "cycles")).ToArray();
+                if (times.Length != 24 || times.Min() <= 0 || times.Max() != sample.Peak ||
+                    times.Sum() != sample.Ack)
+                    throw new InvalidDataException($"Inconsistent IRQ samples for {design} {name}");
+                latencies.AddRange(times);
+                samples.Add(sample);
             }
             double cycles = samples.Average(s => s.Cycles);
+            // Pool identical seed sets. Nearest rank selects an observed cycle
+            // count, including when p99 equals the maximum for 72 observations.
+            latencies.Sort();
+            int Percentile(int p) => latencies[(p * latencies.Count + 99) / 100 - 1];
+            foreach (var bin in latencies.GroupBy(t => t))
+                histogram.Add($"{work},{design},{bin.Key},{bin.Count()}");
             if (design == "RAM") baseline = cycles;
             var interval = samples.Sum(s => s.DirectCount) == 0 ? "" :
                 ((double)samples.Sum(s => s.DirectCycles) / samples.Sum(s => s.DirectCount)).ToString("F2");
@@ -84,14 +101,17 @@ static int Compare(string[] args)
                 handoff = (grants.Sum(g=>Field(g,"sum"))/192.0).ToString("F2");
             }
             rows.Add($"{work},{design},{cycles:F2},{(busy ? 512 : 128)*1e6/cycles:F2},{baseline/cycles:F3}," +
-                $"{samples.Sum(s=>s.Ack)/72.0:F2},{samples.Max(s=>s.Peak)},{samples.Sum(s=>s.DirectCount)},{interval},{handoff}");
+                $"{samples.Sum(s=>s.Ack)/72.0:F2},{samples.Max(s=>s.Peak)},{samples.Sum(s=>s.DirectCount)},{interval},{handoff},{Percentile(50)},{Percentile(95)},{Percentile(99)}");
         }
     }
-    rows.Insert(0,"workload,design,cycles,iterations_per_million_cycles,speedup,ack_mean,ack_peak,direct_yields,direct_mean,stress_grant_to_app");
+    rows.Insert(0,"workload,design,cycles,iterations_per_million_cycles,speedup,ack_mean,ack_peak,direct_yields,direct_mean,stress_grant_to_app,ack_p50,ack_p95,ack_p99");
     // Keep a previous complete result intact if validation or a write fails.
     var summary = Path.Combine(output, "summary.csv");
     var scratch = summary + "." + Guid.NewGuid().ToString("N");
     File.WriteAllLines(scratch, rows);
+    var bins = Path.Combine(output, "histogram.csv");
+    File.WriteAllLines(scratch + ".bins", histogram);
+    File.Move(scratch + ".bins", bins, true);
     File.Move(scratch, summary, true);
     foreach (var line in rows) Console.WriteLine(line);
     return 0;
@@ -130,7 +150,7 @@ static Sample Parse(string[] lines, string design, bool busy)
     if (cycles <= 0 || Field(pass,"irq") != 24 || Field(pass,"banks") != (design == "RAM" ? 0 : 4) ||
         Field(pass,"normal") != (design == "RAM" ? 0 : 1) ||
         Field(pass,"returns")+count != (busy ? 514 : 130) ||
-        (design == "MT6.1") != (count > 0)) throw new InvalidDataException(design);
+        (design is "MT6.1" or "MT6.2") != (count > 0)) throw new InvalidDataException(design);
     return new(cycles, Field(pass,"ack_sum"), Field(pass,"ack_max"), count, direct == null ? 0 : Field(direct,"sum"));
 }
 

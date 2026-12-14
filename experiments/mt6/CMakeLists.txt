@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 project(RISCueMT6 NONE)
 enable_testing()
 option(MT61_DIRECT "Use direct task yield and semaphore handoff" ON)
+option(MT62 "Use bank descriptors, token reservations and priority inheritance" ON)
 option(MT_BENCH_BUSY "Use continuously yielding workers in the mt3 image" OFF)
 # Extend the same PLAIN machine and register-preservation scoreboard.
 set(mt6_root "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -26,3 +27,16 @@ foreach(seed 1 42 4294967295)
         +verilator+coverage+file+${CMAKE_CURRENT_BINARY_DIR}/control.${seed}.dat)
     add_test(NAME io_${seed} COMMAND "${io_model}" ${seed} "${CMAKE_CURRENT_BINARY_DIR}/io.${seed}.dat")
 endforeach()
+if(MT62 AND MT61_DIRECT)
+    set(state_model "${CMAKE_CURRENT_BINARY_DIR}/state/Vbookkeeping_test")
+    add_custom_command(OUTPUT "${state_model}"
+        COMMAND "${VERILATOR}" --binary --timing --assert --coverage-line -j 2
+            --top-module bookkeeping_test --Mdir "${CMAKE_CURRENT_BINARY_DIR}/state"
+            -GRESIDENT=${BANKS} -I${mt6_root} -Wno-WIDTH "${mt6_root}/bookkeeping_test.sv"
+        DEPENDS bookkeeping_test.sv bookkeeping.svh VERBATIM)
+    add_custom_target(mt62_state ALL DEPENDS "${state_model}")
+    foreach(seed 1 42 4294967295)
+        add_test(NAME bookkeeping_${seed} COMMAND "${state_model}" +seed=${seed}
+            +verilator+coverage+file+${CMAKE_CURRENT_BINARY_DIR}/state.${seed}.dat)
+    endforeach()
+endif()

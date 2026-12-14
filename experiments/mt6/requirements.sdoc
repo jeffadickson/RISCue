@@ -62,3 +62,18 @@ Implementation in mt6_io.sv, overlay.cmake and ../mt4/rtl/mt4_ready.sv.
 Verify via io_test.cpp, ../mt5/timer_monitor.cmake and NXR-MT6-003.
 See README.md for the simulation scope.
 <<<
+
+[REQUIREMENT]
+UID: MT6-005
+STATUS: Draft
+TITLE: Resident task bookkeeping
+STATEMENT: >>>
+Inferred for the MT6.2 PLAIN simulation. With descriptors enabled,
+expose the active task identity, reject out-of-range SP writes before
+commit and count active bank cycles modulo 2^64. A posted grant shall
+belong to its receiver until claimed once. A contended resident mutex
+shall raise the owner to the maximum of its base and donor priorities
+until release. Preserve original MT6.1 behavior when disabled.
+Implementation in bookkeeping.cmake and bookkeeping.svh. Verify via
+direct_monitor.cmake, paired NXR-MT6-005 and Benchmark.cs. See README.md.
+<<<

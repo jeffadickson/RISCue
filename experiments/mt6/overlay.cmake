@@ -79,3 +79,6 @@ if (mt61_bad || mt6_invalid || (mt6_arm && (active!=0 || mt3_pending)) ||
 ")
 file(CONFIGURE OUTPUT "${out}/checks.svh" CONTENT "${core}" @ONLY)
 set(core "${pipeline6}")
+if(MT62 AND MT61_DIRECT)
+    include("${mt6_root}/bookkeeping.cmake")
+endif()
