@@ -8,11 +8,22 @@ file(CONFIGURE OUTPUT "${out}/mt6_soc.sv" CONTENT "${core}" @ONLY)
 string(REPLACE "input logic clk,rst_n,external_irq," "input logic clk,rst_n,input logic [3:0] external_irq," core "${saved6}")
 hook("n.irq_meta=external_irq;n.irq_sync=s.irq_meta;"
      "n.irq_meta=0;n.irq_sync=mt6_pending;")
-hook("12'h7d3:begin" "12'h7d5:begin csr_read=32'(mt6_claim);csr_ro=1;end
+hook("12'h7d3:begin" "12'h7d8,12'h7d9:begin csr_read=0;csr_known=(s.x.insn[13:12]==1);end
+      12'h7d5:begin csr_read=32'(mt6_claim);csr_ro=1;end
       12'h7d6:begin csr_read=32'(mt6_success);end
       12'h7d7:begin csr_read=32'(mt6_last) | (active==0 ? 32'h80000000 : 0);end
       12'h7d4:begin csr_read=mt6_timer ? 32'(mt4_mask) : 0;csr_ro=1;end
       12'h7d3:begin")
+hook("if(s.w.fencei)begin" [=[// Return one in the sender's bank only on a committed handoff.
+     if(mt61_yield || mt61_post)begin
+      write_value=32'(mt61_switch);
+      n.retired.e.result=write_value;
+      if(mt61_switch)begin
+       n.fetch_pc=saved_pc[mt3_winner];n.arch_pc=n.fetch_pc;
+       n.retired.e.next_pc=n.fetch_pc;flush=1;
+      end
+     end
+     if(s.w.fencei)begin]=])
 set(pipeline6 "${core}")
 file(READ "${out}/scheduler.svh" core)
 hook("wire mt5_offer=" [=[// The legacy stackless fast vector owns only pin zero.
@@ -25,7 +36,7 @@ wire mt6_arm=mt3_write && s.w.csr_addr==12'h7d7;
 mt6_io #(.BANKS(RESIDENT)) devices(.clk, .rst_n, .kill(n.fatal), .pins(mt6_pins),
     .arm(mt6_arm), .owner(mt3_previous), .sleepers(mt6_sleepers),
     .grant(mt6_grant), .last_grant(mt6_last), .blocked(mt6_blocked), .invalid_arm(mt6_invalid),
-    .command(mt3_write && s.w.csr_addr==12'h7d6), .operand(s.w.csr_value),
+    .command(mt3_write && s.w.csr_addr inside {12'h7d6,12'h7d9}), .operand(s.w.csr_value),
     .accept(n.trap_pulse && n.mcause==32'h8000000b),
     .selected(mt6_source), .claimed(mt6_claim), .success(mt6_success), .pending(mt6_pending));
 // A callback which can grant a semaphore must enter bank zero so that
@@ -44,11 +55,18 @@ wire mt6_take=mt6_offer && !saved_ie[mt3_winner] &&
 always_ff @(posedge clk) begin
     if (!rst_n) begin mt6_timer<=0; mt6_old<='1; end
     else if (!n.fatal) begin
-        if (n.trap_pulse) begin mt6_timer<=mt6_take; mt6_old<='1; end
+        if (n.trap_pulse || mt61_switch) begin mt6_timer<=mt6_take; mt6_old<='1; end
         else if (mt5_tick && !mt5_due) mt6_old<=mt4_mask;
     end
 end
-wire [31:0] mt5_command=mt6_offer ? (32'h80000000 | 32'(mt4_mask)) : ]=])
+wire [31:0] mt5_command=(mt61_yield || mt61_post) ? mt61_choice :
+    mt6_offer ? (32'h80000000 | 32'(mt4_mask)) : ]=])
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${mt6_root}/direct.svh")
+file(READ "${mt6_root}/direct.svh" direct)
+hook("wire [31:0] mt5_command=" "${direct}
+wire [31:0] mt5_command=")
+hook(".dispatch(mt3_dispatch || mt5_take)" ".dispatch(mt3_dispatch || mt5_take || mt61_switch)")
+hook("mt5_consume<=mt5_take;" "mt5_consume<=mt5_take || mt61_switch;")
 hook("wire mt5_take=mt5_offer" "wire mt5_take=mt6_take || mt5_event;
 wire mt5_event=mt5_offer")
 hook("mt5_receiver<=mt5_take ?" "mt5_receiver<=mt5_event ?")
@@ -56,7 +74,7 @@ hook(".write(mt4_write || mt5_tick || mt5_take)" ".write(mt4_write || mt5_tick |
 file(CONFIGURE OUTPUT "${out}/scheduler.svh" CONTENT "${core}" @ONLY)
 file(READ "${out}/checks.svh" core)
 string(APPEND core "
-if (mt6_invalid || (mt6_arm && (active!=0 || mt3_pending)) ||
+if (mt61_bad || mt6_invalid || (mt6_arm && (active!=0 || mt3_pending)) ||
     (|mt6_grant && (mt3_pending || mt4_write || mt5_tick || mt5_event))) n.fatal=1;
 ")
 file(CONFIGURE OUTPUT "${out}/checks.svh" CONTENT "${core}" @ONLY)

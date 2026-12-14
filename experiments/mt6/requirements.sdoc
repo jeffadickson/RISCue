@@ -18,6 +18,21 @@ See README.md for the simulation scope.
 <<<
 
 [REQUIREMENT]
+UID: MT6-004
+STATUS: Draft
+TITLE: Direct bank transfer on masked hardware yield and semaphore post
+STATEMENT: >>>
+Use the MT3 tournament to rotate on yield or retain on equal priority
+on post. A switch shall target a distinct masked parked continuation
+or the matching winning grantee, save the sender's next PC and result,
+redirect fetch and consume the decision once. Reject invalid commands.
+Keep ordinary trap dispatch for ineligible targets and pending deadlines.
+Implementation in direct.svh, overlay.cmake and ../mt3/overlay.cmake.
+Verify using direct_test.sv, direct_monitor.cmake, Benchmark.cs and
+NXR-MT6-004. See README.md for measurements and limitations.
+<<<
+
+[REQUIREMENT]
 UID: MT6-002
 STATUS: Draft
 TITLE: Preempt a running bank and service competing interrupt sources

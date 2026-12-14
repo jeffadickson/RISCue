@@ -1,9 +1,172 @@
-# MT6 timer preemption, semaphores and IRQ routing
+# MT6.1 direct bank switching, timer preemption and hardware I/O
 
 Use `experimental/mt6` in both RISCue and NexRT. The paired
 `experimental/hardware-scheduler` branches preserve the MT5 baseline.
 The experimental branch descends from RISCue 62b6c83 and NexRT e155075.
 Use the standard CPU and scheduler targets for production builds.
+
+## MT6-004 direct commands
+
+The paired `riscue-mt6` simulation enables MT6.1 by default. Configure
+`-DMT61_DIRECT=OFF` to run the MT6 firmware on the same CPU. Both reuse
+the MT3 priority and rotation tournament, MT4 ready mask, MT5 periodic
+clock and MT6 grant arbitration. New state in direct.svh is unprotected
+and synchronous with the pipeline. This experiment requires trusted
+single-hart PLAIN firmware, fixed resident tasks and masked commands.
+
+| Write with nonzero destination register | Effect |
+| --- | --- |
+| CSR 0x7d8, operand 1 | Yield to the rotating winner if parked |
+| CSR 0x7d9, operand 4 through 7 | Post once and bypass bank zero when the granted sleeper wins |
+
+These CSRRW/CSRRWI operations return a switch bit to the issuing bank
+at retirement. A switch saves its sequential PC and masked interrupt
+state, commits the result to that bank, flushes younger fetches and
+redirects to the winner. The first refill consumes the decision. The
+receiver checks both stack guards and restores NexRT's current pointer
+before enabling interrupts. Checked images also compare Scheduler::pick.
+The grant receiver reserves and consumes its token locally. A suspended
+sender never rereads shared status to determine whether it succeeded.
+
+The caller must follow an unsuccessful yield command with NexRT's
+masked yield ECALL. This parks its continuation until ordinary mret or
+a direct return. The kernel handles first entry, arbitrary interrupted
+PCs, self selection and pending timer publication. A zero post switch
+bit still means the command was issued. Read the existing status and
+grant CSRs under the same mask, without reposting. An ISR stays in
+bank zero for the usual return selection.
+
+## Reproduce the scheduler comparison
+
+Use .NET 10, CMake/Ninja, Verilator and the MT5 cross tools on Linux.
+From this repository's root with NexRT in ../rtos run
+
+```bash
+set -eu
+test -d experiments/mt6 && test -d ../rtos/ports/riscue || exit 1
+test -d "${TMPDIR:-/tmp}"
+results=$(mktemp -d)
+test -d "$results"
+dotnet run --file experiments/mt6/Benchmark.cs -- "$PWD" ../rtos "$results"
+dotnet run --file experiments/mt6/Benchmark.cs -- --report "$results"
+```
+
+The runner builds separate four-bank images, selects ordinary interrupts
+and writes verbose CTest logs and summary.csv. Reuse the report command
+to check captured logs. Use a fresh results directory for a new run.
+RAM uses the original CPU and software context save. MT2 keeps the
+software picker with resident registers. MT6 and MT6.1 use the mt3
+two-worker image with firmware selection checks disabled. Each seed
+(27, 414, 1057) injects 24 held levels relative to the last ACK.
+Corresponding phases can differ. The paced workload sleeps one tick
+every eighth iteration (128 iterations total). MT_BENCH_BUSY enables
+512 iterations with a yield each time. MT6.1 tests require at least
+400 direct transfers out of 512 and zero idle or sleep activity here.
+Fast-route regression tests force the first interrupt during kernel
+service to retain nesting coverage as ECALLs become rarer.
+
+Throughput counts completed worker iterations per million simulated
+cycles including startup, ticks and interrupts. DIRECT measures from
+the switching instruction's retirement to the next bank's first
+retirement. It omits the C++ wrapper and receiver bookkeeping.
+HANDOFF measures an independent checked stress image from task grant
+to the visible application store after hardware_take returns. Neither
+metric predicts application response under arbitrary workloads.
+
+### MT6.1 comparison on 2026-12-14
+
+Based on RISCue 4fa0864 and NexRT 73e6670 with MT6-004 and NXR-MT6-004.
+Ubuntu 24.04, Verilator 5.048, Clang 19.1.1, RV32IM Zicsr, C++20,
+-O3 with loop and SLP vectorization enabled. Each row uses three
+normal-route runs per workload. The ACK columns describe 72 busy
+workload interrupts per row. All timings are simulated cycles.
+
+| Profile | Mean paced cycles | Mean busy cycles | Busy iterations per million cycles | Mean ACK | Peak ACK |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| RAM | 423963.67 | 917830.67 | 557.84 | 1246.28 | 2704 |
+| MT2 | 423503.00 | 596789.00 | 857.92 | 741.49 | 1471 |
+| MT6 | 422787.00 | 393174.00 | 1302.22 | 574.46 | 908 |
+| MT6.1 | 422864.00 | 275026.67 | 1861.64 | 431.67 | 659 |
+
+Hardware switched directly on 1512 of 1536 busy yields. Each run
+had 504 direct transfers and ten ECALL returns, including eight
+fallback yields. Direct transfers averaged 8.04 cycles with a peak
+of 12. Whole-run cost was 537.16 cycles per iteration, including
+worker code, guards, reconciliation, interrupts and startup. The
+paced workload took 77 more cycles per run on average than MT6.
+Clock rate, critical paths and physical memory delays are unmeasured.
+
+The original fast-route pilot missed nested IRQ coverage at seed 27.
+Injecting the first fast IRQ during bank-zero execution preserves
+the required assertion. A second issue affected direct MEIP wakes.
+The masked sleep continuation has to defer to wait_external when its
+event bit is armed. Treating that wake as a semaphore grant stopped
+the receiver. The checked event and burst cases exercise this distinction.
+The 60-second software simulation timeout was increased to 360 seconds
+without changing the five-million-cycle limit. The full stress cases
+allow 1500 seconds of host time.
+
+### MT6.1 stress and verification
+
+Each checked image delivered 64 direct task grants, one ordinary
+interrupt grant, 24 IRQ acknowledgements and a timeout. All task grants
+took eight cycles to first receiver retirement. Application markers
+include the checked scheduler comparison, which scans the registry,
+and may include interrupts. The following finite sample is specific
+to this workload. Peak values are observed maxima.
+
+| Banks | Seeds | Busy timer preemptions per run | Mean grant to application | Peak |
+| ---: | --- | ---: | ---: | ---: |
+| 4 | 27, 414, 1057 | 17 | 1274.19 | 2818 |
+| 8 | 42 | 17 | 1488.13 | 3710 |
+| 16 | 42 | 17 | 1798.00 | 1798 |
+| 32 | 42 | 25 | 3420.88 | 10494 |
+
+At four banks the corresponding checked MT6 software return path
+averaged 1917.56 cycles to the marker with a peak of 3446. This
+comparison still uses MT6 hardware semaphores in both cases. The RAM
+benchmark measures yields and ordinary interrupts only.
+
+The four-bank suite passed 64/64, plus 6/6 busy firmware runs. At
+each additional width run the non-firmware filter in the MT6-003
+section below, adding `control_` to the expression and `+direct61` to
+the Vtb arguments. All 31 checks and one firmware run passed per
+width. The standalone control tests ran separately where necessary.
+Replay the control campaign from each build directory with
+
+```bash
+set -eu
+test -d mt6/control
+for seed in 1 42 4294967295 $(seq 1001 1064); do
+    mt6/control/Vdirect_test +seed="$seed" +verilator+coverage+file+mt6/sweep.dat
+done
+```
+
+The control test substitutes inputs for the timer and selector. Across
+268 runs it compared 13400000 randomized steps, including 797632 yield
+switches, 98521 post switches and 1676610 malformed operands. Seed 42
+at four banks detected four separate mutations. Ignoring the deadline
+failed at step 134, ignoring the saved interrupt mask at 34, suppressing
+rotation at simulation time 3 and keeping a stale parked bank at 22.
+
+Verilator line and branch counts use seeds 1, 42 and 4294967295 for
+the unit models and the integrated profiles above. The standalone
+direct.svh hit 19/19 lines and 14/14 branches at every width. Generated
+scheduler.svh reached 46/46 and 36/36 at four banks and 46/46 and
+30/36 elsewhere. The four-bank generated CPU reached 259/365 and
+226/399. The target firmware was uninstrumented. All 37 ELF symbol
+audits passed. Coverlet 10.1.0 measured 69.04% lines and 53.19%
+branches for the C# report replay. The individual build and test
+commands were run separately from the report. Missing, duplicate and
+incorrect IRQ records were rejected. Native AOT restore flagged
+ILCompiler 10.0.13 (NU1903). The helper uses managed .NET 10.
+
+The baseline pipeline matrix passed all three variants including 24
+replay cases with extended host allowances in a disposable copy after
+the 30-second scenario 11 timeout. The 58 host checks passed across
+runs. mutate_anchors exceeded its 30-second limit under load and
+passed in 14.71 seconds on isolated rerun. No physical qualification
+or production configuration change is implied.
 
 ## MT6-001 through MT6-003 protocol
 
@@ -112,7 +275,7 @@ The checked burst and event profiles also exercise the existing
 ordinary and fast interrupt monitors. Seeded differential, clock
 and readiness models use 1, 42 and 4294967295.
 
-## MT6-003 simulation evidence
+## Historical MT6-003 simulation evidence
 
 Paired changes based on RISCue 1e92965 and NexRT 080b4e2. Run the
 four-bank commands above with Verilator 5.048 and Clang 19 on Linux.

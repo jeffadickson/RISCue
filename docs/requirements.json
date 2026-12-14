@@ -926,5 +926,13 @@
     "verification": "experiments/mt6/io_test.cpp, experiments/mt5/timer_monitor.cmake and NexRT NXR-MT6-003 full_stress. See experiments/mt6/README.md.",
     "status": "experimental, simulation only",
     "priority": "should"
+  },
+  {
+    "id": "MT6-004",
+    "category": "Experimental hardware scheduling",
+    "requirement": "A masked yielding bank or task granting a winning semaphore shall switch directly to a safe continuation at command retirement, preserving registers and the sender return PC. Unsafe targets require ordinary dispatch.",
+    "verification": "experiments/mt6/direct_test.sv and direct_monitor.cmake, paired NexRT NXR-MT6-004 and Benchmark.cs. See experiments/mt6/README.md.",
+    "status": "experimental, simulation only",
+    "priority": "should"
   }
 ]

@@ -1,0 +1,138 @@
+#!/usr/bin/env dotnet
+#:property TargetFramework=net10.0
+#:property PublishAot=false
+#:property Nullable=enable
+#:property TreatWarningsAsErrors=true
+// Use the existing Ninja graphs and testbenches. Each directory has its own
+// firmware, simulator, coverage and verbose CTest output. No Git edits.
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+try
+{
+    return Compare(args);
+}
+catch (Exception error) when (error is IOException or UnauthorizedAccessException or
+    InvalidOperationException or InvalidDataException or FormatException or OverflowException or
+    System.ComponentModel.Win32Exception)
+{
+    Console.Error.WriteLine($"Comparison failed. {error.Message}");
+    return 1;
+}
+
+static int Compare(string[] args)
+{
+    bool report = args.Length == 2 && args[0] == "--report";
+    if (!(report ? Directory.Exists(args[1]) : args.Length==3 && args.All(Directory.Exists)))
+    {
+        Console.Error.WriteLine("Expected existing directories RISCUE_ROOT NEXRT_ROOT OUTPUT or --report OUTPUT");
+        return 2;
+    }
+    var cpu = report ? "" : Path.GetFullPath(args[0]);
+    var os = report ? "" : Path.GetFullPath(args[1]);
+    var output = Path.GetFullPath(args[^1]);
+    if (!report && (!File.Exists(Path.Combine(cpu, "experiments/mt6/direct.svh")) ||
+        !File.Exists(Path.Combine(os, "examples/mt2.cpp"))))
+        throw new IOException("Missing paired MT6.1 checkouts.");
+    string[] designs = ["RAM", "MT2", "MT6", "MT6.1"];
+    string[] seeds = ["27", "414", "1057"];
+    var rows = new List<string>();
+    foreach (bool busy in new[] { false, true })
+    {
+        var work = busy ? "busy" : "paced";
+        double baseline = 0;
+        foreach (var design in designs)
+        {
+            bool software = design is "RAM" or "MT2";
+            var build = Path.Combine(output, $"{work}-{(software ? "software" : design)}");
+            var prefix = design switch { "RAM" => "ram", "MT2" => "normal", _ => "mt3_normal" };
+            var log = build + ".txt";
+            if (!report && design != "MT2")
+            {
+                Directory.CreateDirectory(build);
+                var config = new List<string> { "-S", os, "-B", build, "-G", "Ninja",
+                    "-DRTOS_TARGET_ID=riscue-" + (software ? "mt2" : "mt6"),
+                    "-DRISCUE_ROOT=" + cpu, "-DBANKS=4", "-DMT_BENCH_BUSY=" + (busy ? "ON" : "OFF"),
+                    "-D" + (software ? "MT2" : "MT3") + "_SEEDS=" + string.Join(';', seeds) };
+                if (!software) config.Add("-DMT61_DIRECT=" + (design == "MT6" ? "OFF" : "ON"));
+                Run("cmake", config);
+                Run("cmake", ["--build", build, "-j", "3", "--target", software ? "ram" : "mt3",
+                    software ? "mt2" : "full_stress"]);
+                string filter = software ? "^(ram|normal)_" :
+                    busy ? "^mt3_normal_" : "^(mt3_normal_|full_stress_normal_)";
+                Run("ctest", ["--test-dir", build, "-j", "3", "-V", "--no-tests=error", "-R", filter, "-O", log]);
+            }
+            var lines = File.ReadAllLines(log);
+            var samples = new List<Sample>();
+            foreach (var seed in seeds)
+            {
+                var name = $"{prefix}_{seed}";
+                samples.Add(Parse(Record(lines,name), design, busy));
+            }
+            double cycles = samples.Average(s => s.Cycles);
+            if (design == "RAM") baseline = cycles;
+            var interval = samples.Sum(s => s.DirectCount) == 0 ? "" :
+                ((double)samples.Sum(s => s.DirectCycles) / samples.Sum(s => s.DirectCount)).ToString("F2");
+            // The checked semaphore experiment has a separate workload and denominator.
+            string handoff = "";
+            if (!software && !busy)
+            {
+                var grants = seeds.Select(seed => Record(lines, "full_stress_normal_"+seed)
+                    .Single(s => s.Contains("HANDOFF count=64 ", StringComparison.Ordinal))).ToArray();
+                handoff = (grants.Sum(g=>Field(g,"sum"))/192.0).ToString("F2");
+            }
+            rows.Add($"{work},{design},{cycles:F2},{(busy ? 512 : 128)*1e6/cycles:F2},{baseline/cycles:F3}," +
+                $"{samples.Sum(s=>s.Ack)/72.0:F2},{samples.Max(s=>s.Peak)},{samples.Sum(s=>s.DirectCount)},{interval},{handoff}");
+        }
+    }
+    rows.Insert(0,"workload,design,cycles,iterations_per_million_cycles,speedup,ack_mean,ack_peak,direct_yields,direct_mean,stress_grant_to_app");
+    // Keep a previous complete result intact if validation or a write fails.
+    var summary = Path.Combine(output, "summary.csv");
+    var scratch = summary + "." + Guid.NewGuid().ToString("N");
+    File.WriteAllLines(scratch, rows);
+    File.Move(scratch, summary, true);
+    foreach (var line in rows) Console.WriteLine(line);
+    return 0;
+}
+
+// Pass arguments without a shell. Build and test failures invalidate the run.
+static void Run(string tool, IEnumerable<string> arguments)
+{
+    var start = new ProcessStartInfo(tool) { UseShellExecute = false };
+    foreach (var arg in arguments) start.ArgumentList.Add(arg);
+    using var proc = Process.Start(start) ?? throw new IOException(tool);
+    proc.WaitForExit();
+    if (proc.ExitCode != 0) throw new InvalidOperationException($"{tool} exited {proc.ExitCode}");
+}
+
+// Require one complete record from the intended route. RAM always has
+// ordinary interrupt delivery despite its zero fast-vector control flag.
+static string[] Record(string[] lines, string name)
+{
+    // CTest -O can wrap the verdict onto the next line even when the
+    // corresponding stdout line is unwrapped.
+    var completed = Regex.Matches(string.Join('\n', lines), $@"Test\s+#(\d+):\s+{name}\s+\.+\s+Passed\b").Single();
+    return lines.Where(line => line.TrimStart().StartsWith(completed.Groups[1].Value + ": ",
+        StringComparison.Ordinal)).ToArray();
+}
+
+static int Field(string s, string name) =>
+    int.Parse(Regex.Match(s, $@"\b{name}=(\d+)\b").Groups[1].Value, CultureInfo.InvariantCulture);
+
+static Sample Parse(string[] lines, string design, bool busy)
+{
+    var pass = lines.Single(s => s.Contains("PASS banks=", StringComparison.Ordinal));
+    var direct = lines.SingleOrDefault(s => s.Contains("DIRECT attempts=", StringComparison.Ordinal));
+    int count = direct == null ? 0 : Field(direct, "yields");
+    int cycles = Field(pass, "cycles");
+    if (cycles <= 0 || Field(pass,"irq") != 24 || Field(pass,"banks") != (design == "RAM" ? 0 : 4) ||
+        Field(pass,"normal") != (design == "RAM" ? 0 : 1) ||
+        Field(pass,"returns")+count != (busy ? 514 : 130) ||
+        (design == "MT6.1") != (count > 0)) throw new InvalidDataException(design);
+    return new(cycles, Field(pass,"ack_sum"), Field(pass,"ack_max"), count, direct == null ? 0 : Field(direct,"sum"));
+}
+
+// All timing fields use simulated cycles.
+readonly record struct Sample(int Cycles, int Ack, int Peak, int DirectCount, int DirectCycles);

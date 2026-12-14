@@ -28,6 +28,10 @@ file(GLOB headers CONFIGURE_DEPENDS "${NEXRT}/include/*.hpp" "${NEXRT}/src/*.hpp
      "${NEXRT}/ports/riscue/*.hpp" "${CMAKE_CURRENT_SOURCE_DIR}/rtl/*.svh")
 set(MT2_SEEDS "27;414;1057" CACHE STRING "Reproducible latency injection seeds")
 set(port "${NEXRT}/ports/riscue")
+option(MT_BENCH_BUSY "Use two continuously yielding workers" OFF)
+if(MT_BENCH_BUSY)
+    set(busy_flag -DRTOS_MT_BUSY=1)
+endif()
 set(out "${CMAKE_CURRENT_BINARY_DIR}")
 foreach(profile ram mt2)
     set(count 0)
@@ -48,7 +52,7 @@ foreach(profile ram mt2)
             -std=c++${dialect} -O3 -fvectorize -fslp-vectorize -ffreestanding -nostdlib -fno-rtti
             -fno-exceptions -fdata-sections -ffunction-sections -Wall -Wextra -Werror
             -I${port} -I${NEXRT}/include -I${NEXRT}/src -DRTOS_MAX_THREADS=3
-            -DRTOS_MT2_BANKS=${count} --ld-path=${LLD} -Wl,--gc-sections,-T,${port}/link.ld
+            -DRTOS_MT2_BANKS=${count} ${busy_flag} --ld-path=${LLD} -Wl,--gc-sections,-T,${port}/link.ld
             ${sources} "${libgcc}" -o "${image}.elf"
         COMMAND "${COPY}" -O verilog --verilog-data-width=4 "${image}.elf" "${image}.hex"
         COMMAND "${CMAKE_COMMAND}" -DNM=${NM} -DIMAGE=${image} -P "${CMAKE_CURRENT_SOURCE_DIR}/symbols.cmake"
@@ -68,11 +72,12 @@ foreach(profile ram mt2)
     foreach(seed IN LISTS MT2_SEEDS)
         add_test(NAME ${profile}_${seed} COMMAND "${image}.obj/Vtb" +image=${image}.hex
             +symbols=${image}.sym +seed=${seed} +verilator+coverage+file+${image}.${seed}.dat)
-        set_tests_properties(${profile}_${seed} PROPERTIES TIMEOUT 60)
+        # The busy RAM workload executes over twice as many simulated cycles.
+        set_tests_properties(${profile}_${seed} PROPERTIES TIMEOUT 360)
         if(profile STREQUAL mt2)
             add_test(NAME normal_${seed} COMMAND "${image}.obj/Vtb" +image=${image}.hex
                 +symbols=${image}.sym +seed=${seed} +normal +verilator+coverage+file+${image}.normal.${seed}.dat)
-            set_tests_properties(normal_${seed} PROPERTIES TIMEOUT 60)
+            set_tests_properties(normal_${seed} PROPERTIES TIMEOUT 360)
         endif()
     endforeach()
 endforeach()

@@ -33,6 +33,15 @@ if(mt5_root)
                 if (mt5_take) selected<=mt3_winner;
             end")
 endif()
+if(mt6_root)
+    hook("if (n.trap_pulse) begin" [=[if (mt61_switch) begin
+            // Store the sequential PC, never the redirected retirement PC.
+            saved_pc[active]<=s.w.e.next_pc;
+            saved_ie[active]<=0;
+            active<=mt3_winner;
+            selected<=mt3_winner;
+        end else if (n.trap_pulse) begin]=])
+endif()
 file(CONFIGURE OUTPUT "${out}/banks.svh" CONTENT "${core}" @ONLY)
 
 # Keep the bank-preservation and latency scoreboards identical across versions.

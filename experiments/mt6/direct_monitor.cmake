@@ -1,0 +1,81 @@
+# The old MT6 image and MT6.1 share this scoreboard. A direct yield
+# replaces an ECALL, including in the register preservation checks.
+hook("if (trap) begin" "if (trap || `ENGINE.mt61_refill) begin")
+hook("yields<100" "yields+direct_yields<100")
+hook("returns<100" "returns+direct_yields<100")
+# Direct dispatch removes most kernel entries. Force one nested fast IRQ
+# while handling an ordinary trap, then retain the seeded IRQ pattern.
+hook("(!stress || acks!=0" "(!direct61 || normal || acks!=0 || dut.plain.core.impl.active==0) &&
+                (!stress || acks!=0")
+hook("idle_count==0" "(busy61 ? idle_count!=0 : idle_count==0)")
+hook("sleeps==0" "(busy61 ? sleeps!=0 : sleeps==0)")
+hook("timer_wakes==0" "(busy61 ? timer_wakes!=0 : timer_wakes==0)")
+hook("default: $fatal(1,\"bad probe\");" [=[14: dut.plain.mem[0]=32'h7d80d2f3; // kernel yield
+                15: dut.plain.mem[0]=32'h7d90d2f3; // malformed post
+                16: dut.plain.mem[addr[4]>>2]=32'h7d80d2f3; // unmasked task
+                default: $fatal(1,"bad probe");]=])
+hook("probe inside {5,6,10,11}" "probe inside {5,6,10,11,16}")
+hook("module tb;" [=[module tb;
+    wire busy61=$test$plusargs("busy61");
+    wire direct61=$test$plusargs("direct61");
+    int unsigned direct_yields, direct_posts, attempts, transfer_start;
+    int unsigned yield_delay, post_delay, max_yield, max_post;
+    bit was_post;
+    // Same endpoints on both firmware versions. The IRQ grant is excluded.
+    int unsigned grant_start, app_grants, grant_sum, grant_max;
+    always @(posedge clk) if (rst_n && !fatal && stress) begin
+        if (|dut.plain.core.impl.mt6_grant && dut.plain.core.impl.active!=0) begin
+            assert(!grant_start && dut.plain.core.impl.mt6_grant==1);
+            grant_start=stamp+1;
+        end
+        if (grant_start && dut.plain.mem[addr[1]>>2]==app_grants+2) begin
+            grant_sum+=stamp-grant_start;
+            if (stamp-grant_start>grant_max) grant_max=stamp-grant_start;
+            app_grants++;
+            grant_start=0;
+        end
+    end
+    // Use a separate clock counter to avoid racing the workload counter.
+    int unsigned stamp;
+    always @(negedge clk) if (rst_n && !fatal && probe==0) begin
+        stamp++;
+        if (valid && !trap && insn[6:0]==7'h73 && insn[31:20]==12'h7d8) attempts++;
+        if (dut.plain.core.impl.mt61_refill) begin
+            assert(direct61 && valid && !trap && !transfer_start);
+            assert(insn[31:20] inside {12'h7d8,12'h7d9});
+            was_post=insn[31:20]==12'h7d9;
+            transfer_start=stamp;
+        end else if (transfer_start && valid) begin
+            assert(!trap && dut.plain.core.impl.active!=0);
+            if (was_post) begin
+                direct_posts++;
+                post_delay+=stamp-transfer_start;
+                if (stamp-transfer_start>max_post) max_post=stamp-transfer_start;
+            end else begin
+                direct_yields++;
+                yield_delay+=stamp-transfer_start;
+                if (stamp-transfer_start>max_yield) max_yield=stamp-transfer_start;
+            end
+            transfer_start=0;
+        end
+    end]=])
+hook("$display(\"PASS banks=" [=[if (stress && (app_grants!=64 || grant_start))
+                    $fatal(1,"lost application handoff");
+                if (stress) $display("HANDOFF count=%0d sum=%0d max=%0d",app_grants,grant_sum,grant_max);
+                if (transfer_start || (direct61 && stress && direct_posts!=64) ||
+                    (busy61 && (decisions<512 || (direct61 &&
+                    (attempts!=512 || direct_yields<400)))))
+                    $fatal(1,"missing MT6.1 transfers");
+                $display("DIRECT attempts=%0d yields=%0d sum=%0d max=%0d posts=%0d sum=%0d max=%0d",
+                    attempts,direct_yields,yield_delay,max_yield,direct_posts,post_delay,max_post);
+                $display("PASS banks=]=])
+set(tb61 "${core}")
+file(READ "${out}/monitor.svh" core)
+hook("mt5_consume && trap" "mt5_consume && (trap || `MT3.mt61_refill)")
+hook("!valid &&" "!valid && (direct_refill ||")
+hook("mt5_receiver==0))));" "mt5_receiver==0)))));")
+hook("logic held_result;" "logic held_result, direct_refill;")
+hook("held_result=`MT3.mt3_pending;" "direct_refill=`MT3.mt61_refill;
+    held_result=`MT3.mt3_pending;")
+file(CONFIGURE OUTPUT "${out}/monitor.svh" CONTENT "${core}" @ONLY)
+set(core "${tb61}")
