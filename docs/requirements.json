@@ -902,5 +902,13 @@
     "verification": "experiments/mt5/tests/clock.cpp, monitor.cmake, full_burst and NexRT NXR-MT5-001. See experiments/mt5/README.md.",
     "status": "experimental, simulation only",
     "priority": "should"
+  },
+  {
+    "id": "MT6-001",
+    "category": "Experimental hardware scheduling",
+    "requirement": "On a drained periodic interrupt from idle with eligible work, MT6 shall redirect to the winning masked sleeper without issuing an external broadcast. Preserve ordinary timer fallback and MT5 external routing.",
+    "verification": "experiments/mt6/overlay.cmake, experiments/mt5/timer_monitor.cmake, NexRT NXR-MT6-001 and experiments/mt6/README.md",
+    "status": "experimental, simulation only",
+    "priority": "should"
   }
 ]

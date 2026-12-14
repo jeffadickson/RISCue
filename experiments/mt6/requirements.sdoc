@@ -1,0 +1,18 @@
+[DOCUMENT]
+TITLE: MT6 timer dispatch
+UID: RISCUE-MT6
+
+[REQUIREMENT]
+UID: MT6-001
+STATUS: Draft
+TITLE: Direct expiry from idle
+STATEMENT: >>>
+Inferred from MT5-001. On a drained timer interrupt from idle with
+published work and no pending selection, the PLAIN overlay shall
+activate the winning masked sleeper and preserve the idle bank.
+Preserve other timer entries, MEIP routing and unexpired waits.
+Expose the live ready set only for a direct timer continuation.
+Implementation in overlay.cmake. Verify via the MT5 timer monitor,
+the MT3 register and choice monitors and NexRT NXR-MT6-001.
+See README.md for the simulation scope.
+<<<
