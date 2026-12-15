@@ -7,6 +7,7 @@ option(MT63 "Reduce masked firmware work on MT6.2 hardware" ON)
 option(MT64 "Claim a late external source during ordinary timer service" ON)
 option(MT65 "Claim late IRQs before timer and fallback yield selection" ON)
 option(MT66 "Tail-chain a pending source at dispatch or return" ON)
+option(MT67 "Chain at the ready snapshot before dispatch" ON)
 option(MT66_CHECK_BUSY "Use the software picker oracle on the busy collision image" OFF)
 option(MT_BENCH_BUSY "Use continuously yielding workers in the mt3 image" OFF)
 # Extend the same PLAIN machine and register-preservation scoreboard.
@@ -78,7 +79,7 @@ if(MT66 AND MT65 AND MT64 AND MT63 AND MT62 AND MT61_DIRECT)
         COMMAND "${VERILATOR}" --binary --timing --assert --coverage-line -j 2
             --top-module tail_test --Mdir "${CMAKE_CURRENT_BINARY_DIR}/tail"
             -I${mt6_root} "${mt6_root}/tail_test.sv"
-        DEPENDS tail_test.sv tail.svh VERBATIM)
+        DEPENDS tail_test.sv tail.svh snapshot.svh VERBATIM)
     add_custom_target(mt66_tail ALL DEPENDS "${tail_model}")
     foreach(seed 1 42 4294967295)
         add_test(NAME tail_${seed} COMMAND "${tail_model}" +seed=${seed}

@@ -1,13 +1,128 @@
-# MT6.6 direct bank switching, timer preemption and hardware I/O
+# MT6.7 direct bank switching, timer preemption and hardware I/O
 
 Use `experimental/mt6` in both RISCue and NexRT. The paired
 `experimental/hardware-scheduler` branches preserve the MT5 baseline.
 The experimental branch descends from RISCue 62b6c83 and NexRT e155075.
 Use the standard CPU and scheduler targets for production builds.
 
+## MT6-011 ready-mask checkpoint
+
+MT6.7 is enabled on the paired experimental target. Configure
+`-DMT67=OFF` for MT6.6. The firmware replaces its existing MT4 ready
+read with a serialized CSRRW at 0x7e4. Bit 31 carries the dispatch
+rotation and the low 31 bits must be zero. The operation requires
+a writable destination, live scheduling state, masked bank zero
+and no posted selection. The legacy 0x7ce read remains unchanged.
+
+* On a miss the result is the same ready mask. There is no extra
+  poll instruction, clock, queue or persistent controller state.
+* On an eligible hit hardware freezes the line and redirects to the
+  MT6.6 continuation before firmware mirrors the mask. The stale
+  result is discarded. The callback can change readiness. Its next
+  snapshot is unarmed and selection applies the saved rotation once.
+  Direct event waiters retain priority on line zero.
+* Cached yields skip the mask read. Dispatch and return remain the
+  later checkpoints. The new combinational path shares the experimental
+  PLAIN controller and has no independent fault protection.
+
+The direct MT5 receiver requires a published waiter and a drained
+ordinary interrupt from a task bank. Arbitrary callbacks can update
+kernel state and semaphore reservations. This change keeps those
+callbacks in bank zero without another trap. Dispatching them into
+a task bank would require a distinct handler ABI and a way to preserve
+any outstanding selection. Neither is assumed here.
+
+Use the MT6-007 busy setup with defaults, build mt3 and mt66_tail
+and run CTest with `^(tail_|collision_|reject_23$)`. Repeat collision
+tests in a separate busy build with `-DMT66_CHECK_BUSY=ON`. Seed
+4378, offset 410 checks that the first claim actually occurred at
+the new checkpoint. For traces add `+mt67` to the MT6.6 invocation
+and use `+collision=N`. The SNAPSHOT message precedes CHAIN.
+
+### MT6.7 simulation evidence, 2026-12-14
+
+Based on RISCue 5c79602 and NexRT d147c11. Four banks with the
+PLAIN simulator, Verilator 5.048, Clang 19.1.1, RV32IM_Zicsr ILP32,
+C++20 -O3 -fvectorize -fslp-vectorize. The flags do not establish
+SIMD generation. These are simulated cycles without physical timing
+or formal bounds. With MT67 disabled, the MT6.6 busy and paced mt3
+and both stress images matched byte for byte. The earlier controller
+retains a constant false input in that configuration.
+
+| Timer offset | MT6.6 pin to ACK | MT6.7 pin to ACK |
+|---:|---:|---:|
+| 409 | 93 | 93 |
+| 410 | 328 | 240 |
+| 457 | 281 | 193 |
+| 521 | 217 | 129 |
+| 522 | 216 | 216 |
+| 600 | 138 | 138 |
+| 609 | 129 | 129 |
+| 610 | 320 | 320 |
+| 740 | 190 | 190 |
+| 801 | 129 | 129 |
+| 802 | 297 | 297 |
+| 810 | 289 | 289 |
+
+The new read retires at cycle 524 in the unchecked busy image.
+A pin at 521 arrives in time after synchronization. A pin at 522
+waits for dispatch. At 410 the jump from the preceding offset
+shrinks from 235 to 147 cycles. The later jumps at 610 and 802
+remain. Offsets 521 and 522 used both firmware images on the new
+simulator. The other MT6.6 values reuse recorded traces.
+
+Across seeds 1001 through 1012 the new checkpoint fired twice
+(1007 and 1009). Mean ACK fell from 396.78 to 396.33 cycles over
+288 samples per image. Median 378, p95 590, p99 605 and maximum
+608 were unchanged. MT6.6 used the prior traces.
+
+* Seeds 1, 42 and 4294967295 exercise 60,000 randomized snapshots
+  and 60,000 existing dispatch/return trials per tested width.
+  Inputs include invalid destination registers, reserved bits, masks,
+  pending decisions, unpublished state, wrong banks and event waiters.
+* At offset 410 replacing 7E4615F3 with 7CE025F3 (legacy mask read)
+  failed the snapshot assertion. Writing reserved bit zero with
+  7E40D5F3 triggered the fatal check before task execution resumed.
+
+* Passed 92 four-bank paced cases, 16 busy and directed cases,
+  nine checked collisions, 58 host tests, 12 software benchmark
+  cases and 46 static ELF audits. All three pipeline variants,
+  StrictDoc, Sphinx with warnings as errors and manual checks
+  passed. The disposable pipeline gate used the MT6.4 host timeout
+  adjustments. Ten corrupted reports failed without changing CSVs.
+* Each of 8, 16 and 32 banks passed 50 unit and rejection tests
+  plus checked full_stress seed 42 with 64 handoffs and 24 ACKs.
+  Full event and priority inheritance also passed seed 27 at 32 banks.
+* Four-bank Verilator LCOV measured 12/12 lines and 8/8 branches
+  in tail.svh, 273/285 and 161/186 in generated scheduler.svh,
+  798/1143 and 664/1209 in mt3_core.sv. Totals include separate
+  generated paths for paced, busy and checked builds. Coverlet
+  measured 68.38% lines and 46.53% branches on the managed report
+  path. RV32 firmware source coverage was unavailable.
+* The continuous assignments in snapshot.svh had no LCOV line
+  or branch counters. An independent instrumented rerun of the
+  standalone trials covered all six toggle directions. Of 60,000
+  commands, 52,600 signaled invalid and 7,400 signaled ready.
+
+The standard seeds 27, 414 and 1057 produced identical MT6.6 and
+MT6.7 summary metrics on both workloads. RAM, MT2 and MT6.7 ran
+again. Other rows reuse historical data. Each row pools 72 IRQs.
+
+| Busy design | Iterations/Mcycle | Mean ACK | p95 | Peak |
+|---|---:|---:|---:|---:|
+| RAM software | 557.84 | 1246.28 | 1999 | 2704 |
+| MT2 software | 857.92 | 741.49 | 1178 | 1471 |
+| MT6.6 | 1951.34 | 392.42 | 575 | 589 |
+| MT6.7 | 1951.34 | 392.42 | 575 | 589 |
+
+Busy throughput was 3.50 times RAM and 2.27 times MT2. Paced
+throughput was 302.51 versus 301.91 and 302.24 respectively.
+Direct transfers averaged eight cycles. Grant to application
+averaged 1315.62 cycles checked and 634.00 unchecked.
+
 ## MT6-009 and MT6-010 interrupt tail-chaining
 
-MT6.6 is the default on the paired experimental branch. Use
+With MT67 disabled, MT6.6 is the default. Use
 `-DMT66=OFF` to reproduce MT6.5. Standard production targets remain
 unchanged. The firmware installs a nonzero aligned RV32 continuation
 once before launch with `csrw 0x7e3,rs`. Reading this CSR in bank
@@ -404,7 +519,7 @@ MT6.3. No new CSR, clock, state element or board feature is required.
   Hardware still selects the winning bank.
 
 The paired benchmark below adds `full_stress_measured` for MT6.2,
-MT6.3 through MT6.6. It uses the same interrupt schedule, application and RTL scoreboard
+MT6.3 through MT6.7. It uses the same interrupt schedule, application and RTL scoreboard
 as `full_stress` with RTOS_MT3_CHECK off. The CSV field
 `stress_grant_to_app` is checked and `measured_grant_to_app` excludes
 the oracle. Blank cells mean the experiment was not run for that profile.
@@ -508,7 +623,7 @@ The runner builds separate four-bank images, selects ordinary interrupts
 and writes verbose CTest logs, summary.csv and histogram.csv. Reuse the report command
 to check captured logs. Use a fresh results directory for a new run.
 RAM uses the original CPU and software context save. MT2 keeps the
-software picker with resident registers. MT6 through MT6.6 use the mt3
+software picker with resident registers. MT6 through MT6.7 use the mt3
 two-worker image with firmware selection checks disabled. Each seed
 (27, 414, 1057) injects 24 held levels relative to the last ACK.
 Corresponding phases can differ. The paced workload sleeps one tick

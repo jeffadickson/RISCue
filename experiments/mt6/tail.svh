@@ -11,7 +11,7 @@ wire mt66_bad=mt66_install && (launched || active!=0 || mt3_pending ||
 wire mt66_direct=mt6_source==0 && |mt4_waiters;
 wire mt66_offer=mt66_armed && active==0 && !s.mie_global && s.mie[11] &&
     fast_vector==0 && mt6_pending && !mt66_direct;
-wire mt66_defer=mt66_offer && mt3_dispatch && !mt3_pending;
+wire mt66_defer=mt66_offer && (mt3_dispatch || mt67_ready) && !mt3_pending;
 wire mt66_return=mt66_offer && mt3_consume && mt3_pending &&
     (saved_ie[selected] || mt61_parked[selected]);
 wire mt66_take=mt66_defer || mt66_return;

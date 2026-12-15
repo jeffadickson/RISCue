@@ -982,5 +982,13 @@
     "verification": "experiments/mt6/tail.svh and tail_test.sv, full_event_normal_414. See experiments/mt6/README.md.",
     "status": "experimental, simulation only",
     "priority": "should"
+  },
+  {
+    "id": "MT6-011",
+    "category": "Experimental hardware scheduling",
+    "requirement": "Allow the armed bank-zero continuation to claim an eligible interrupt at the ready snapshot before dispatch, preserving rotation and direct waiter priority.",
+    "verification": "experiments/mt6/snapshot.svh, tail.svh, tail_test.sv, collision_chain_410, reject_23 and paired NXR-MT6-010. See experiments/mt6/README.md.",
+    "status": "experimental, simulation only",
+    "priority": "should"
   }
 ]

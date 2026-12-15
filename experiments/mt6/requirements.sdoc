@@ -147,3 +147,17 @@ the existing MT5 delivery path. Other sources retain their ordinary
 eligibility. Implemented in tail.svh and verified with tail_test.sv
 and full_event_normal_414. See README.md for reproduction.
 <<<
+
+[REQUIREMENT]
+UID: MT6-011
+STATUS: Draft
+TITLE: Redirect an eligible interrupt at the ready snapshot
+STATEMENT: >>>
+Inferred for MT6.7. A valid bank-zero ready snapshot before dispatch
+shall offer an armed external interrupt the existing continuation
+with the supplied rotation. Preserve direct waiter priority, disarm
+on a hit, reject malformed commands and return the ready mask on a
+miss. See snapshot.svh, tail.svh, collision.cmake and NXR-MT6-010.
+Verify with tail_test.sv, reject_23, collision_chain_410 and the
+paired checked picker runs described in README.md.
+<<<

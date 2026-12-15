@@ -33,10 +33,10 @@ static int Compare(string[] args)
     var cpu = report ? "" : Path.GetFullPath(args[0]);
     var os = report ? "" : Path.GetFullPath(args[1]);
     var output = Path.GetFullPath(args[^1]);
-    if (!report && (!File.Exists(Path.Combine(cpu, "experiments/mt6/tail.svh")) ||
+    if (!report && (!File.Exists(Path.Combine(cpu, "experiments/mt6/snapshot.svh")) ||
         !File.Exists(Path.Combine(os, "examples/mt2.cpp"))))
-        throw new IOException("Missing paired MT6.6 checkouts.");
-    string[] designs = ["RAM", "MT2", "MT6", "MT6.1", "MT6.2", "MT6.3", "MT6.4", "MT6.5", "MT6.6"];
+        throw new IOException("Missing paired MT6.7 checkouts.");
+    string[] designs = ["RAM", "MT2", "MT6", "MT6.1", "MT6.2", "MT6.3", "MT6.4", "MT6.5", "MT6.6", "MT6.7"];
     string[] seeds = ["27", "414", "1057"];
     var rows = new List<string>();
     var histogram = new List<string> { "workload,design,ack_cycles,frequency" };
@@ -58,13 +58,14 @@ static int Compare(string[] args)
                     "-DRISCUE_ROOT=" + cpu, "-DBANKS=4", "-DMT_BENCH_BUSY=" + (busy ? "ON" : "OFF"),
                     "-D" + (software ? "MT2" : "MT3") + "_SEEDS=" + string.Join(';', seeds) };
                 if (!software) config.Add("-DMT61_DIRECT=" + (design == "MT6" ? "OFF" : "ON"));
-                if (!software) config.Add("-DMT62=" + (design is "MT6.2" or "MT6.3" or "MT6.4" or "MT6.5" or "MT6.6" ? "ON" : "OFF"));
-                if (!software) config.Add("-DMT63=" + (design is "MT6.3" or "MT6.4" or "MT6.5" or "MT6.6" ? "ON" : "OFF"));
-                if (!software) config.Add("-DMT64=" + (design is "MT6.4" or "MT6.5" or "MT6.6" ? "ON" : "OFF"));
-                if (!software) config.Add("-DMT65=" + (design is "MT6.5" or "MT6.6" ? "ON" : "OFF"));
-                if (!software) config.Add("-DMT66=" + (design == "MT6.6" ? "ON" : "OFF"));
+                if (!software) config.Add("-DMT62=" + (design is "MT6.2" or "MT6.3" or "MT6.4" or "MT6.5" or "MT6.6" or "MT6.7" ? "ON" : "OFF"));
+                if (!software) config.Add("-DMT63=" + (design is "MT6.3" or "MT6.4" or "MT6.5" or "MT6.6" or "MT6.7" ? "ON" : "OFF"));
+                if (!software) config.Add("-DMT64=" + (design is "MT6.4" or "MT6.5" or "MT6.6" or "MT6.7" ? "ON" : "OFF"));
+                if (!software) config.Add("-DMT65=" + (design is "MT6.5" or "MT6.6" or "MT6.7" ? "ON" : "OFF"));
+                if (!software) config.Add("-DMT66=" + (design is "MT6.6" or "MT6.7" ? "ON" : "OFF"));
+                if (!software) config.Add("-DMT67=" + (design == "MT6.7" ? "ON" : "OFF"));
                 Run("cmake", config);
-                bool paired = design is "MT6.2" or "MT6.3" or "MT6.4" or "MT6.5" or "MT6.6";
+                bool paired = design is "MT6.2" or "MT6.3" or "MT6.4" or "MT6.5" or "MT6.6" or "MT6.7";
                 var targets = new List<string> { "--build", build, "-j", "3", "--target",
                     software ? "ram" : "mt3" };
                 if (software) targets.Add("mt2");
@@ -125,7 +126,7 @@ static int Compare(string[] args)
                     return (grants.Sum() / (64.0 * seeds.Length)).ToString("F2");
                 }
                 handoff = MeanHandoff("full_stress");
-                if (design is "MT6.2" or "MT6.3" or "MT6.4" or "MT6.5" or "MT6.6") measured = MeanHandoff("full_stress_measured");
+                if (design is "MT6.2" or "MT6.3" or "MT6.4" or "MT6.5" or "MT6.6" or "MT6.7") measured = MeanHandoff("full_stress_measured");
             }
             rows.Add($"{work},{design},{cycles:F2},{(busy ? 512 : 128)*1e6/cycles:F2},{baseline/cycles:F3}," +
                 $"{samples.Sum(s=>s.Ack)/72.0:F2},{samples.Max(s=>s.Peak)},{samples.Sum(s=>s.DirectCount)},{interval},{handoff},{Percentile(50)},{Percentile(95)},{Percentile(99)},{measured}");
@@ -174,10 +175,11 @@ static void VerifyFirmware(string[] lines, string design)
     var invocation = lines.Single(s => s.Contains("Test command: ", StringComparison.Ordinal));
     if (invocation.Contains("\"+picker66\"", StringComparison.Ordinal))
         throw new InvalidDataException("Checked busy image cannot supply benchmark samples.");
-    if ((design is "MT6.3" or "MT6.4" or "MT6.5" or "MT6.6") != invocation.Contains("\"+mt63\"", StringComparison.Ordinal) ||
-        (design is "MT6.4" or "MT6.5" or "MT6.6") != invocation.Contains("\"+mt64\"", StringComparison.Ordinal) ||
-        (design is "MT6.5" or "MT6.6") != invocation.Contains("\"+mt65\"", StringComparison.Ordinal) ||
-        (design == "MT6.6") != invocation.Contains("\"+mt66\"", StringComparison.Ordinal))
+    if ((design is "MT6.3" or "MT6.4" or "MT6.5" or "MT6.6" or "MT6.7") != invocation.Contains("\"+mt63\"", StringComparison.Ordinal) ||
+        (design is "MT6.4" or "MT6.5" or "MT6.6" or "MT6.7") != invocation.Contains("\"+mt64\"", StringComparison.Ordinal) ||
+        (design is "MT6.5" or "MT6.6" or "MT6.7") != invocation.Contains("\"+mt65\"", StringComparison.Ordinal) ||
+        (design is "MT6.6" or "MT6.7") != invocation.Contains("\"+mt66\"", StringComparison.Ordinal) ||
+        (design == "MT6.7") != invocation.Contains("\"+mt67\"", StringComparison.Ordinal))
         throw new InvalidDataException("Firmware selection mismatch for " + design);
 }
 
@@ -191,7 +193,7 @@ static Sample Parse(string[] lines, string design, bool busy)
     if (cycles <= 0 || Field(pass,"irq") != 24 || Field(pass,"banks") != (design == "RAM" ? 0 : 4) ||
         Field(pass,"normal") != (design == "RAM" ? 0 : 1) ||
         Field(pass,"returns")+count != (busy ? 514 : 130) ||
-        (design is "MT6.1" or "MT6.2" or "MT6.3" or "MT6.4" or "MT6.5" or "MT6.6") != (count > 0)) throw new InvalidDataException(design);
+        (design is "MT6.1" or "MT6.2" or "MT6.3" or "MT6.4" or "MT6.5" or "MT6.6" or "MT6.7") != (count > 0)) throw new InvalidDataException(design);
     return new(cycles, Field(pass,"ack_sum"), Field(pass,"ack_max"), count, direct == null ? 0 : Field(direct,"sum"));
 }
 

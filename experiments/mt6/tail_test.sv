@@ -2,6 +2,7 @@
 // The saved interrupt mask and parked-yield marker are independent inputs.
 module tail_test;
     bit clk, rst_n, mt3_write, mt3_consume, mt3_pending, mt3_dispatch, launched;
+    bit mt4_live;
     bit mt65_poll, mt65_take, mt6_pending;
     bit [2:0] active, selected;
     bit [1:0] mt6_source;
@@ -9,11 +10,16 @@ module tail_test;
     bit [4:0] saved_ie, mt61_parked;
     bit [31:0] fast_vector;
     struct packed {
-        struct packed { logic [11:0] csr_addr; logic [31:0] csr_value; } w;
+        struct packed {
+            logic [11:0] csr_addr;
+            logic [31:0] csr_value;
+            struct packed { logic rd_we; logic [4:0] rd; } e;
+        } w;
         logic mie_global;
         logic [31:0] mie;
     } s;
     struct packed { logic fatal, trap_pulse; } n;
+    `include "snapshot.svh"
     `include "tail.svh"
     task automatic step;
         #1; clk=1; #1; clk=0;
@@ -63,6 +69,49 @@ module tail_test;
         #1;
         assert(!mt66_armed && !mt66_take);
         mt3_dispatch=0;
+        // Exercise the snapshot before the older dispatch and return trials.
+        // Re-seed afterwards to preserve the MT6.6 sequence.
+        mt4_live=1;
+        repeat (20000) begin
+            bit legal, eligible, rotate;
+            int unsigned fault;
+            s='0;
+            n='0;
+            mt65_poll=1;
+            mt6_pending=0;
+            step();
+            mt65_poll=0;
+            mt3_write=1;
+            mt6_pending=1;
+            mt6_source=2'($urandom);
+            mt4_waiters=3'($urandom);
+            s.mie[11]=1'($urandom);
+            rotate=1'($urandom);
+            fault=$urandom_range(7);
+            s.w.csr_addr=12'h7e4;
+            s.w.csr_value={rotate,31'b0};
+            s.w.e.rd_we=fault!=1;
+            s.w.e.rd=fault==2 ? 0 : 5;
+            if (fault==3) s.w.csr_value[$urandom_range(30)]=1;
+            mt3_pending=fault==4;
+            mt4_live=fault!=5;
+            s.mie_global=fault==6;
+            active=fault==7 ? 1 : 0;
+            legal=fault==0;
+            eligible=legal && s.mie[11] && !(mt6_source==0 && mt4_waiters!=0);
+            #1;
+            assert(mt67_bad==!legal && mt66_take==eligible);
+            step();
+            if (eligible) assert(!mt66_armed && mt66_rotate==rotate);
+            mt3_write=0;
+            mt4_live=1;
+            active=0;
+            mt3_pending=0;
+            mt3_consume=1;
+            step();
+            mt3_consume=0;
+        end
+        void'($urandom(seed));
         repeat (20000) begin
             int unsigned arrival, mask;
             bit defer_expected, return_expected, rotate, reserved_for_waiter;
@@ -119,7 +168,7 @@ module tail_test;
             end
         end
         assert(before_count>0 && after_count>0);
-        $display("PASS tail trials=20000 deferred=%0d returned=%0d",before_count,after_count);
+        $display("PASS tail snapshots=20000 trials=20000 deferred=%0d returned=%0d",before_count,after_count);
         $finish;
     end
 endmodule

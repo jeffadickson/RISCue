@@ -205,3 +205,13 @@ if(MT66 AND MT65 AND MT64 AND MT63 AND MT62 AND MT61_DIRECT)
     file(CONFIGURE OUTPUT "${out}/monitor.svh" CONTENT "${core}" @ONLY)
     set(core "${saved66}")
 endif()
+if(MT67 AND MT66 AND MT65 AND MT64 AND MT63 AND MT62 AND MT61_DIRECT)
+    hook("default: $fatal(1,\"bad probe\");" [=[23: dut.plain.mem[0]=32'h7e40d573; // invalid rotation and no published mask
+                default: $fatal(1,"bad probe");]=])
+    hook("bit retry, deferred" "bit snapshot_hit; bit retry, deferred")
+    hook("deferred <= rst_n" [=[snapshot_hit <= rst_n && dut.plain.core.impl.mt67_ready && dut.plain.core.impl.mt66_defer;
+        deferred <= rst_n]=])
+    hook("if (deferred || returned) begin" [=[if (acks==0 && $test$plusargs("expect_snapshot")) assert(snapshot_hit);
+                if (snapshot_hit) $display("SNAPSHOT index=%0d age=%0d",acks,cycles-issued);
+                if (deferred || returned) begin]=])
+endif()
