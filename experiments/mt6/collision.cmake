@@ -79,3 +79,25 @@ if(MT65 AND MT66 AND MT67)
       12'h7e3:begin]=])
     file(APPEND "${out}/checks.svh" "if (mt67_bad) n.fatal=1;\n")
 endif()
+if(MT68)
+    # The fast PC is word aligned in legacy mode. Tag bit zero privately
+    # selects 32-byte slots and is never exposed in the fetch address.
+    hook("12'h7e4:begin" [=[12'h7e5:csr_known=(s.x.insn[13:12]==1);
+      12'h7e4:begin]=])
+    set(saved68 "${core}")
+    file(READ "${out}/scheduler.svh" core)
+    hook("mt6_pins=fast_vector==0 ?" "mt6_pins=(fast_vector==0 || fast_vector[0]) ?")
+    file(CONFIGURE OUTPUT "${out}/scheduler.svh" CONTENT "${core}" @ONLY)
+    set(core "${saved68}")
+    file(APPEND "${out}/checks.svh" [=[
+if (mt3_write && s.w.csr_addr==12'h7e5 &&
+    (active!=0 || launched || mt3_pending || fast_vector!=0 ||
+     s.w.csr_value==0 || |s.w.csr_value[6:0])) n.fatal=1;
+if (mt3_write && s.w.csr_addr==12'h7c5 && fast_vector[0]) n.fatal=1;
+// Use the exact combinational source that the device freezes on this edge.
+if (n.trap_pulse && n.mcause==32'h8000000b && fast_vector[0]) begin
+    n.fetch_pc={fast_vector[31:7],mt6_source,5'b0};
+    n.arch_pc=n.fetch_pc;
+end
+]=])
+endif()

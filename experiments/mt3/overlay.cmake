@@ -46,6 +46,10 @@ if(mt6_root AND MT61_DIRECT AND MT62 AND MT63 AND MT64 AND MT65 AND MT66)
     hook("12'h7c8: selected<=mt3_winner;" "12'h7c8: if (!mt66_defer) selected<=mt3_winner;")
     hook("else begin active<=selected; launched<=1; end" "else if (!mt66_return) begin active<=selected; launched<=1; end")
 endif()
+if(mt6_root AND MT68)
+    hook("12'h7c5: fast_vector<=" "12'h7e5: fast_vector<=s.w.csr_value | 32'd1;
+                12'h7c5: fast_vector<=")
+endif()
 file(CONFIGURE OUTPUT "${out}/banks.svh" CONTENT "${core}" @ONLY)
 
 # Keep the bank-preservation and latency scoreboards identical across versions.

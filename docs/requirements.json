@@ -990,5 +990,13 @@
     "verification": "experiments/mt6/snapshot.svh, tail.svh, tail_test.sv, collision_chain_410, reject_23 and paired NXR-MT6-010. See experiments/mt6/README.md.",
     "status": "experimental, simulation only",
     "priority": "should"
+  },
+  {
+    "id": "MT6-012",
+    "category": "Experimental hardware scheduling",
+    "requirement": "Optionally route four synchronized levels to aligned source-specific slots in the dedicated fast bank and preserve the interrupted continuation.",
+    "verification": "experiments/mt6/collision.cmake and direct_monitor.cmake, vector68_fast, group68, vector_gap, reject_24 through reject_26 and NXR-MT6-011.",
+    "status": "experimental, simulation only",
+    "priority": "should"
   }
 ]

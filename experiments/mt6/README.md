@@ -1,9 +1,113 @@
-# MT6.7 direct bank switching, timer preemption and hardware I/O
+# MT6.8 direct bank switching, timer preemption and hardware I/O
 
 Use `experimental/mt6` in both RISCue and NexRT. The paired
 `experimental/hardware-scheduler` branches preserve the MT5 baseline.
 The experimental branch descends from RISCue 62b6c83 and NexRT e155075.
 Use the standard CPU and scheduler targets for production builds.
+
+## MT6-012 four-source fast vector table
+
+MT6.8 is an opt-in extension to the paired MT6.7 build. It reuses
+the reserved fast register bank, outer trap record and hardware
+MRET path. It consumes no additional application bank. Ordinary
+callbacks and the original single-pin vector are still available
+as separate modes. Select one mode for the whole hart.
+
+* A boot-only CSRW at 0x7e5 installs a nonzero 128-byte-aligned base.
+  The table occupies four consecutive 32-byte slots. Firmware is
+  responsible for the entire executable range. The private low bit
+  of the existing fast_vector register tags this mode. No tag bit
+  reaches the fetch PC. This PLAIN state is unprotected.
+* At MEIP acceptance the same two-stage sample and round-robin
+  selection drive the frozen claim and PC = base + 32 * source.
+  Hold each line until ACK. There is no edge queue or new clock.
+  A table cannot replace a previously installed single-pin vector
+  or be changed once installed.
+* Like the original fast route, a handler may interrupt bank zero
+  with a decision pending. It cannot nest another fast handler.
+  Return restores the interrupted bank and outer trap record.
+  Slots use private temporaries and PC-relative addressing only.
+  The NexRT example records its identity in t2 and increments the
+  mailbox. Use ordinary routing for event delivery, semaphore posts,
+  kernel APIs or code needing a task stack.
+
+### Reproduction
+
+From the RISCue root with NexRT in ../rtos and the MT6 tools below,
+use a fresh native Linux output directory for each build.
+
+```bash
+set -eu
+test -d experiments/mt6 && test -d ../rtos/examples || exit 1
+test -d "${TMPDIR:-/tmp}"
+out=$(mktemp -d)
+test -d "$out"
+cmake -S ../rtos -B "$out" -G Ninja -DRTOS_TARGET_ID=riscue-mt6 \
+  -DRISCUE_ROOT="$PWD" -DBANKS=4 -DMT68=ON -DMT_BENCH_BUSY=ON
+ninja -C "$out" -j3 mt3 vector68
+ctest --test-dir "$out" -j3 -V --no-tests=error \
+  -R '^(vector|group68|reject_2[456]|mt3_(normal|fast)|collision_)'
+```
+
+For paced tests turn MT_BENCH_BUSY off and include every reject case.
+For wider busy runs use BANKS=8, 16 or 32 and the expression
+`^(vector68_fast|group68|reject_2[456])`. The one-at-a-time
+test varies the source with the seed. The simultaneous test holds
+all four levels in six groups and checks rotating order. The monitor
+checks the first PC, frozen source, actual t2 identity, ACK count,
+nested delivery and interrupted registers. Each seed must complete
+all 24 ACKs. Grouped samples after the first ACK in a group measure
+time since the preceding ACK. Exclude them from single-pin latency.
+
+### MT6.8 simulation evidence, 2026-12-14
+
+Starting revisions ad51473 and 9ed3df4. Verilator 5.048 PLAIN,
+Clang 19.1.1, C++20 RV32IM_Zicsr ILP32 -O3 -fvectorize
+-fslp-vectorize. No physical timing or SIMD claim. Seeds 27, 414
+and 1057, four banks, 72 individual held requests per row.
+
+| Busy route | Iterations/Mcycle | Mean ACK cycles | Peak |
+|---|---:|---:|---:|
+| RAM software (MT6.7 record) | 557.84 | 1246.28 | 2704 |
+| MT2 software (MT6.7 record) | 857.92 | 741.49 | 1471 |
+| Ordinary kernel callback | 1951.34 | 392.42 | 589 |
+| Legacy fast pin zero | 2087.62 | 156.78 | 369 |
+| Four fast slots | 2086.02 | 164.36 | 373 |
+
+The new capability is source-specific dispatch. The single-pin
+handler is still quicker here. The four-slot example adds a line
+identity instruction, changes code placement and varies the line.
+The ordinary route runs kernel selection and supports kernel APIs.
+The same mailbox endpoint permits comparison for this workload only.
+Paced means were 281.49, 54.06 and 54.86 cycles for the three fresh
+routes, all near 302.5 iterations/Mcycle.
+
+At timer offsets 410, 610 and 802, seed 4378, the ordinary image
+took 240, 320 and 297 cycles, the table image 37, 37 and 73.
+The offset is relative to the first eligible timer trap. Actual
+instruction boundaries can differ between images. Across 288 more
+single-line requests (seeds 1001 to 1012), the table mean was
+166.02, median 156, p95 361, p99 377 and peak 384. These are
+finite observations. A masked task can still delay fast delivery.
+
+* Passed 28 busy and 38 paced cases, nine more cases each at
+  8, 16 and 32 banks, 58 host tests and twelve static ELF audits.
+  The ordinary and legacy fast firmware matched MT6.7. With MT68
+  disabled, the generated CPU, bank, scheduler, check and testbench
+  files also matched for both workloads.
+* Seed 27 grouped delivery caught both mutations, changing t2 in
+  slot one to report two and changing the table install to 0x7c5.
+  A legacy overwrite after a valid install also halted as required.
+* Four-bank busy Verilator LCOV measured 46/46 lines and 26/28
+  branches in generated banks.svh, 30/38 and 29/38 in checks.svh,
+  265/382 and 221/403 in mt3_core.sv. The paced scope separately
+  measured 46/46 and 26/28, 33/38 and 35/38, 264/382 and 224/403.
+  Firmware source coverage was unavailable. StrictDoc, Sphinx
+  with warnings as errors and manual checks passed.
+* All three standard pipeline variants and protection gates passed
+  with the MT6.4 disposable host timeout adjustments. The vector
+  bank itself is exercised only on the experimental PLAIN model.
+
 
 ## MT6-011 ready-mask checkpoint
 
@@ -924,8 +1028,8 @@ use the same two-stage synchronized sample. Hold each line until its
 handler acknowledges it. A new claim starts scanning after the previous
 winner and wraps at source three. CSR 0x7d5 holds that source ID until
 the next accepted MEIP or successful timer-side claim. Only source zero can broadcast to wait_external.
-Sources 1 through 3 use the registered kernel handlers. Select ordinary
-routing for multiple devices. Installing the stackless fast vector
+In ordinary mode sources 1 through 3 use kernel handlers. Select ordinary
+routing for kernel services. Installing the legacy 0x7c5 fast vector
 masks pins 1 through 3 and dedicates pin zero to fast entry. There is
 no edge queue, per-source enable register or programmable priority.
 

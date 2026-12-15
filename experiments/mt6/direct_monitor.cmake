@@ -215,3 +215,42 @@ if(MT67 AND MT66 AND MT65 AND MT64 AND MT63 AND MT62 AND MT61_DIRECT)
                 if (snapshot_hit) $display("SNAPSHOT index=%0d age=%0d",acks,cycles-issued);
                 if (deferred || returned) begin]=])
 endif()
+if(MT68)
+    hook("default: $fatal(1,\"bad probe\");" [=[24: dut.plain.mem[0]=32'h7e501073; // null table
+                25: dut.plain.mem[0]=32'h7e525073; // misaligned table
+                26: begin // A valid table cannot be replaced.
+                    dut.plain.mem[0]=32'h08000293;
+                    dut.plain.mem[1]=32'h7e529073;
+                    dut.plain.mem[2]=32'h7e529073;
+                end
+                default: $fatal(1,"bad probe");]=])
+    hook("wire [3:0] pins=stress ?" [=[wire vector68=$test$plusargs("vector68");
+    wire group68=$test$plusargs("group68");
+    wire [1:0] source68=group68 ? acks[1:0] : acks[1:0] ^ seed[17:16];
+    int unsigned entries68;
+    wire [3:0] pins=vector68 && !group68 ? (irq ? (4'b1<<source68) : 4'b0) :
+        (stress || group68) ?]=])
+    hook("irq=stress && acks%4!=0;" "irq=(stress || group68) && acks%4!=0;")
+    hook("!collision_at && normal &&" "!collision_at && (normal || vector68) &&")
+    hook("!direct61 || normal || acks!=0" "!direct61 || normal || (vector68 && directed) || acks!=0")
+    hook("if (!irq || awaiting_first)" [=[if (vector68) begin
+                        assert(`ENGINE.active==`ENGINE.FAST && `ENGINE.mt6_claim==source68);
+                        assert(`ENGINE.fast_vector[0] &&
+                            `ENGINE.s.arch_pc=={`ENGINE.fast_vector[31:7],source68,5'b0});
+                        entries68++;
+                    end
+                    if (!irq || awaiting_first)]=])
+    hook("if (directed && !acks) begin" [=[if (vector68) begin
+                    assert(`ENGINE.active==`ENGINE.FAST && entries68==acks+1);
+                    assert(`ENGINE.regs[`ENGINE.FAST][7]==32'(source68));
+                    if (directed && !acks) begin
+                        assert(issued==collision_at+gap);
+                        $display("VECTOR gap=%0d ack=%0d",gap,cycles-issued);
+                    end
+                end else if (directed && !acks) begin]=])
+    hook("if (decisions<100" [=[if (vector68) begin
+                    assert(entries68==24 && !normal);
+                    $display("VECTOR entries=%0d groups=%0d",entries68,group68);
+                end
+                if (decisions<100]=])
+endif()

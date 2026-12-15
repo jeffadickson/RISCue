@@ -161,3 +161,17 @@ miss. See snapshot.svh, tail.svh, collision.cmake and NXR-MT6-010.
 Verify with tail_test.sv, reject_23, collision_chain_410 and the
 paired checked picker runs described in README.md.
 <<<
+
+[REQUIREMENT]
+UID: MT6-012
+STATUS: Draft
+TITLE: Vector four held sources into the dedicated fast bank
+STATEMENT: >>>
+Inferred for MT6.8. A boot-only table shall direct an accepted source
+to base plus 32 times its frozen line number. Preserve the interrupted
+bank and any posted decision. Reject invalid table installs. Preserve
+ordinary and single-pin fast modes. Implemented by collision.cmake
+and ../mt3/overlay.cmake. Verify with direct_monitor.cmake, reject_24
+through reject_26, vector68_fast, group68, vector_gap and NXR-MT6-011.
+See README.md for reproduction and limitations.
+<<<
