@@ -1,10 +1,124 @@
-# MT6.4 direct bank switching, timer preemption and hardware I/O
+# MT6.5 direct bank switching, timer preemption and hardware I/O
 
 Use `experimental/mt6` in both RISCue and NexRT. The paired
 `experimental/hardware-scheduler` branches preserve the MT5 baseline.
 The experimental branch descends from RISCue 62b6c83 and NexRT e155075.
 Use the standard CPU and scheduler targets for production builds.
 
+## MT6-008 final claim before selection
+
+MT6.5 extends MT6.4 on the experimental pair only. Set `-DMT65=OFF`
+for MT6.4. The new firmware requires the new core. The first timer
+poll remains at 0x7e1. A second serialized `csrrwi rd,0x7e2,1`
+can claim the existing synchronized round-robin source after accounting,
+before the firmware commits a bank selection. It returns one on a hit,
+zero on a miss. Preserve the frozen line in 0x7d5 until the next claim.
+
+* A timer miss opens the second window. An early hit never opens it.
+* A masked task ECALL following an unsuccessful direct yield can use
+  the final window without a timer poll. A blocking ECALL cannot.
+  This preserves the order between arming a waiter and posting a grant.
+* The final poll closes the window on hit or miss. Trap replacement,
+  return, reset and fatal state clear stale authorization. The gate
+  uses the existing clock. The original MEIE, fast-vector, pending
+  selection and result-register restrictions apply.
+* NexRT bypasses cached selection after a hit. A callback may have
+  changed readiness. Broadcast remains restricted to line zero.
+  The late callback runs after the accounting sample. Its cycles
+  belong to the next software interval and bank zero in hardware.
+* Checked 32-bank full_burst and full_pi use -fno-unroll-loops to
+  preserve the boot stack reserve. The four-bank benchmark is unchanged.
+
+### Verification commands
+
+Use the MT6-007 busy setup below with default options. Also build
+`mt65_late` and include `late_` and `reject_21` in the CTest filter.
+The three new directed cases use seed 4378. The timer offsets are
+210 and 300 cycles. The yield test uses `+yield_gap +collision=167`
+after the first tick. A LATE record identifies a final claim.
+Use `+mt65` in addition to `+mt64` for the MT6.5 replay. Compare the
+two images with the same MT6.5 simulator, without `+expect_late`
+when measuring a miss. Its offset is relative to trap entry, not to
+a particular point in the program. Changing firmware can move both
+the poll and the next pin. Use the same offset for both images.
+
+For a matching paced build use MT_BENCH_BUSY=OFF, build all targets
+and run CTest with -V. For 8, 16 and 32 banks use the standalone tests
+and rejection probes plus checked full_stress seed 42 in normal mode.
+The benchmark command below includes MT6.5 and checks both firmware
+flags in the CTest transcripts.
+
+### MT6.5 evidence, 2026-12-14
+
+Paired changes from RISCue 5f64fd9 and NexRT 9fabe64. Verilator 5.048,
+Clang 19.1.1, RV32IM_Zicsr ILP32, C++20 -O3 -fvectorize -fslp-vectorize.
+These are simulator cycles with the standard PLAIN memory model.
+No physical timing or SIMD claim. Rebuilt and ran RAM, MT2 and MT6.5.
+Earlier benchmark rows reuse recorded transcripts. Disabling MT65
+reproduced MT6.4 mt3 busy and paced images, both stress images and
+generated CPU, scheduler and checks byte for byte.
+
+| Busy, 72 IRQs each | Iterations/Mcycle | Mean ACK | p95 | Peak |
+|---|---:|---:|---:|---:|
+| RAM software | 557.84 | 1246.28 | 1999 | 2704 |
+| MT2 software | 857.92 | 741.49 | 1178 | 1471 |
+| MT6.4 | 1955.77 | 377.31 | 577 | 599 |
+| MT6.5 | 1951.44 | 392.40 | 575 | 589 |
+
+The direct transfer mean stayed eight cycles. Busy throughput fell
+0.22% and mean ACK rose 4.0% relative to MT6.4. Paced throughput
+was 302.50 iterations/Mcycle versus 301.91 for RAM. Checked grant to
+application averaged 1315.62 versus 1314.56 for MT6.4. Disabling the
+software oracle gave 634.00 versus 645.44.
+
+| First pin after trap, cycles | MT6.4 ACK | MT6.5 ACK |
+|---|---:|---:|
+| Fallback yield +167 | 648 | 311 |
+| Timer +210 | 813 | 136 |
+| Timer +300 | 723 | 202 |
+| Timer +400 | 623 | 102 |
+| Timer +409 | 614 | 93 |
+| Timer +410 | 613 | 689 |
+| Timer +411 | 612 | 688 |
+| Timer +457 | 566 | 642 |
+| Timer +600 | 423 | 499 |
+
+The first check moved from cycle 208 to 240. The 210-cycle case
+now uses that early check. The final timer poll retired at cycle
+412, and the two-stage synchronized level had to be visible before
+that edge. The first missed offset was 410 in this image. Subsequent
+pins waited 76 extra cycles for ordinary delivery. This is a finite
+measurement and cannot establish a worst-case bound.
+
+In the separate 1001–1012 sweep (288 samples per image), mean ACK
+fell from 407.84 to 401.21, p95 from 594 to 590, p99 from 608 to 606
+and peak from 648 to 642. Seed 1009 now has a timer overlap 457
+cycles after entry. The previous ECALL overlap moved with firmware
+timing, hence the fixed-offset comparison.
+
+* Four-bank paced suite 84/84, six busy worker cases, six directed
+  cases, 58 host tests, 12 software benchmark cases and 45 static
+  ELF audits passed. All three pipeline variants passed with the
+  MT6.4 disposable host timeout adjustments. StrictDoc HTML, Sphinx
+  warnings-as-errors and manual checks passed.
+* The three late gate seeds 1, 42 and 4294967295 exercised 60,000
+  trials, including early hits, missing early polls, malformed writes,
+  blocking ECALLs, unmasked fallbacks, direct timers and stale returns.
+  The 210-cycle case missed a forced retry failure because it used
+  the first poll. At 300 cycles both mutating 7E20D5F3 to 00000593
+  and to 7E2155F3 triggered rejection. Seven damaged benchmark
+  transcripts were rejected without changing the prior CSVs.
+* Each wider build passed 42 standalone and rejection cases and
+  checked full_stress seed 42 with 64 task grants, one interrupt
+  grant and 24 ACKs. At 32 banks full_burst initially exceeded the
+  boot stack boundary. With unrolling disabled the checked burst and
+  priority inheritance images leave 976 and 944 bytes of margin. Both passed
+  normal seed 27 with the unchanged simulation limit.
+* Four-bank Verilator LCOV including standalone tests recorded
+  10/10 lines and 2/2 branches in late.svh, 160/166 and 97/108
+  in the generated scheduler, 528/752 and 442/802 in the CPU.
+  Coverlet measured 69.23% lines and 47.42% branches on the managed
+  report path. RV32 source coverage was not measured.
 
 ## MT6-007 ordinary timer collisions
 
@@ -59,7 +173,7 @@ done
 A MERGE record measures pin to claim retirement. ACK_SAMPLE measures
 pin to visible store on every path. The legacy first_sum field counts
 claim retirement for a merged delivery since no separate trap occurs.
-For the holdout baseline repeat with `-DMT64=OFF`, omit `+mt64` and
+For the MT6.3 baseline repeat with `-DMT64=OFF`, omit `+mt64` and
 use target mt3 alone. The phase tests pin the first level to an MTIP
 offset. Subsequent intervals use seed 4378 so all 24 fit. Seed 1009
 works for the ordinary replay but delaying its first IRQ until MTIP
@@ -157,7 +271,7 @@ MT6.3. No new CSR, clock, state element or board feature is required.
   Hardware still selects the winning bank.
 
 The paired benchmark below adds `full_stress_measured` for MT6.2,
-MT6.3 and MT6.4. It uses the same interrupt schedule, application and RTL scoreboard
+MT6.3, MT6.4 and MT6.5. It uses the same interrupt schedule, application and RTL scoreboard
 as `full_stress` with RTOS_MT3_CHECK off. The CSV field
 `stress_grant_to_app` is checked and `measured_grant_to_app` excludes
 the oracle. Blank cells mean the experiment was not run for that profile.
@@ -261,7 +375,7 @@ The runner builds separate four-bank images, selects ordinary interrupts
 and writes verbose CTest logs, summary.csv and histogram.csv. Reuse the report command
 to check captured logs. Use a fresh results directory for a new run.
 RAM uses the original CPU and software context save. MT2 keeps the
-software picker with resident registers. MT6 through MT6.4 use the mt3
+software picker with resident registers. MT6 through MT6.5 use the mt3
 two-worker image with firmware selection checks disabled. Each seed
 (27, 414, 1057) injects 24 held levels relative to the last ACK.
 Corresponding phases can differ. The paced workload sleeps one tick

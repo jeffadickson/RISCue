@@ -5,6 +5,7 @@ option(MT61_DIRECT "Use direct task yield and semaphore handoff" ON)
 option(MT62 "Use bank descriptors, token reservations and priority inheritance" ON)
 option(MT63 "Reduce masked firmware work on MT6.2 hardware" ON)
 option(MT64 "Claim a late external source during ordinary timer service" ON)
+option(MT65 "Claim late IRQs before timer and fallback yield selection" ON)
 option(MT_BENCH_BUSY "Use continuously yielding workers in the mt3 image" OFF)
 # Extend the same PLAIN machine and register-preservation scoreboard.
 set(mt6_root "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -54,5 +55,18 @@ if(MT64 AND MT63 AND MT62 AND MT61_DIRECT)
     foreach(seed 1 42 4294967295)
         add_test(NAME window_${seed} COMMAND "${window_model}" +seed=${seed}
             +verilator+coverage+file+${CMAKE_CURRENT_BINARY_DIR}/window.${seed}.dat)
+    endforeach()
+endif()
+if(MT65 AND MT64 AND MT63 AND MT62 AND MT61_DIRECT)
+    set(late_model "${CMAKE_CURRENT_BINARY_DIR}/late/Vlate_test")
+    add_custom_command(OUTPUT "${late_model}"
+        COMMAND "${VERILATOR}" --binary --timing --assert --coverage-line -j 2
+            --top-module late_test --Mdir "${CMAKE_CURRENT_BINARY_DIR}/late"
+            -I${mt6_root} "${mt6_root}/late_test.sv"
+        DEPENDS late_test.sv collision.svh late.svh VERBATIM)
+    add_custom_target(mt65_late ALL DEPENDS "${late_model}")
+    foreach(seed 1 42 4294967295)
+        add_test(NAME late_${seed} COMMAND "${late_model}" +seed=${seed}
+            +verilator+coverage+file+${CMAKE_CURRENT_BINARY_DIR}/late.${seed}.dat)
     endforeach()
 endif()

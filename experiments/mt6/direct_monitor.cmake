@@ -158,3 +158,23 @@ if(MT64 AND MT63 AND MT62 AND MT61_DIRECT)
     hook("if(!irq && acks<24 &&" [=[if(!irq && acks<24 &&
                 (!directed || acks!=0 || (collision_at!=0 && cycles>=collision_at+gap)) &&]=])
 endif()
+if(MT65 AND MT64 AND MT63 AND MT62 AND MT61_DIRECT)
+    hook("default: $fatal(1,\"bad probe\");" [=[21: dut.plain.mem[addr[4]>>2]=32'h7e20d2f3; // task retry
+                default: $fatal(1,"bad probe");]=])
+    hook("18,19,20}" "18,19,20,21}")
+    hook("always @(posedge clk) took <= rst_n && dut.plain.core.impl.mt64_take;" [=[
+    bit retry;
+    wire on_yield=$test$plusargs("yield_gap");
+    always @(posedge clk) begin
+        took <= rst_n && (dut.plain.core.impl.mt64_take || dut.plain.core.impl.mt65_take);
+        retry <= rst_n && dut.plain.core.impl.mt65_take;
+    end]=])
+    hook("trap && cause==32'h80000007 && !collision_at"
+         "trap && (on_yield ? (cause==11 && ticks!=0) : cause==32'h80000007) && !collision_at")
+    hook("merged++;" [=[if (retry) begin
+                    assert(`ENGINE.s.mcause inside {11,32'h80000007});
+                    $display("LATE cause=%08x age=%0d",`ENGINE.s.mcause,cycles-issued);
+                end
+                merged++;]=])
+    hook("if (gap<=37) assert(outstanding);" [=[if (gap<=37 || $test$plusargs("expect_late")) assert(outstanding);]=])
+endif()

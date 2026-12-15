@@ -104,3 +104,18 @@ Implement in collision.cmake and overlay.cmake. Verify with collision_test.sv, d
 collision_0, collision_37, collision_600, reject_20 and NXR-MT6-007.
 See README.md for the benchmark scope and residual late arrivals.
 <<<
+
+[REQUIREMENT]
+UID: MT6-008
+STATUS: Draft
+TITLE: Bound retries before committing a scheduling decision
+STATEMENT: >>>
+Inferred for MT6.5. Permit at most one successful external claim per
+ordinary timer entry or masked hardware yield fallback. Open a final
+window only after an early timer miss or an eligible ECALL. Close it
+on consumption, another trap or return. Reject blocking ECALLs, task
+polls and malformed requests without advancing the external arbiter.
+Implemented by collision.cmake and late.svh. Verify with late_test.sv,
+reject_21, collision_timer_late, collision_yield_late and NXR-MT6-008.
+See README.md for measured timing and limits.
+<<<
