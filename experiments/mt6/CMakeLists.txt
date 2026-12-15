@@ -9,6 +9,10 @@ option(MT65 "Claim late IRQs before timer and fallback yield selection" ON)
 option(MT66 "Tail-chain a pending source at dispatch or return" ON)
 option(MT67 "Chain at the ready snapshot before dispatch" ON)
 option(MT68 "Enable the experimental four-source fast vector table" OFF)
+option(MT69 "Enable the fast semaphore vector profile" OFF)
+if(MT69 AND NOT MT68)
+    message(FATAL_ERROR "MT69 requires MT68")
+endif()
 if(MT68 AND NOT (MT61_DIRECT AND MT62 AND MT63 AND MT64 AND MT65 AND MT66 AND MT67))
     message(FATAL_ERROR "MT68 requires the MT6.7 controller")
 endif()
@@ -88,5 +92,18 @@ if(MT66 AND MT65 AND MT64 AND MT63 AND MT62 AND MT61_DIRECT)
     foreach(seed 1 42 4294967295)
         add_test(NAME tail_${seed} COMMAND "${tail_model}" +seed=${seed}
             +verilator+coverage+file+${CMAKE_CURRENT_BINARY_DIR}/tail.${seed}.dat)
+    endforeach()
+endif()
+if(MT69)
+    set(post_model "${CMAKE_CURRENT_BINARY_DIR}/post69/Vpost69_test")
+    add_custom_command(OUTPUT "${post_model}"
+        COMMAND "${VERILATOR}" --binary --timing --assert --coverage-line --coverage-toggle -j 2
+            --top-module post69_test --Mdir "${CMAKE_CURRENT_BINARY_DIR}/post69"
+            -I${mt6_root} "${mt6_root}/post69_test.sv"
+        DEPENDS post69_test.sv post69.svh VERBATIM)
+    add_custom_target(mt69_post ALL DEPENDS "${post_model}")
+    foreach(seed 1 42 4294967295)
+        add_test(NAME post69_${seed} COMMAND "${post_model}" +seed=${seed}
+            +verilator+coverage+file+${CMAKE_CURRENT_BINARY_DIR}/post69.${seed}.dat)
     endforeach()
 endif()

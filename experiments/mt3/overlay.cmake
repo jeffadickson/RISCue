@@ -50,6 +50,18 @@ if(mt6_root AND MT68)
     hook("12'h7c5: fast_vector<=" "12'h7e5: fast_vector<=s.w.csr_value | 32'd1;
                 12'h7c5: fast_vector<=")
 endif()
+if(mt6_root AND MT69)
+    hook("12'h7e5: fast_vector<=" "12'h7e6: fast_vector<=s.w.csr_value | 32'd3;
+                12'h7e5: fast_vector<=")
+    hook("if (active==FAST) active<=interrupted;" [=[if (mt69_granted) begin
+                // Resume the first unretired instruction when this task
+                // next wins. Its fast trap record still holds PC and MIE.
+                saved_pc[interrupted]<=s.mepc;
+                saved_ie[interrupted]<=s.mpie;
+                active<=mt69_switch ? mt3_winner : 0;
+                if (mt69_switch) selected<=mt3_winner;
+            end else if (active==FAST) active<=interrupted;]=])
+endif()
 file(CONFIGURE OUTPUT "${out}/banks.svh" CONTENT "${core}" @ONLY)
 
 # Keep the bank-preservation and latency scoreboards identical across versions.

@@ -254,3 +254,56 @@ if(MT68)
                 end
                 if (decisions<100]=])
 endif()
+if(MT69)
+    # A fast-bank grant belongs to the ISR, never to a task sender.
+    hook("mt6_grant && dut.plain.core.impl.active!=0)" "mt6_grant && dut.plain.core.impl.active!=0 && !dut.plain.core.impl.mt69_fast)")
+    hook("if (dut.plain.core.impl.active==0) irq_grants++;" "if (dut.plain.core.impl.active==0 || dut.plain.core.impl.mt69_fast) irq_grants++;")
+    hook("default: $fatal(1,\"bad probe\");" [=[27: dut.plain.mem[0]=32'h7e601073; // null post table
+                default: $fatal(1,"bad probe");]=])
+    hook("wire vector68=" [=[wire posting69=$test$plusargs("post_stress");
+    wire post69=$test$plusargs("post69");
+    int unsigned issued69, completed69, direct69, fallback69, sum69, max69, grants69;
+    bit pending69;
+    always @(posedge clk) if (rst_n && !fatal && post69) begin
+        if (|dut.plain.core.impl.mt6_grant) begin
+            assert(dut.plain.core.impl.mt6_grant==1);
+            grants69++;
+        end
+        if (dut.plain.core.impl.mt69_granted) begin
+            assert(!normal && dut.plain.core.impl.interrupted==2);
+            if (dut.plain.core.impl.mt69_switch) begin
+                assert(dut.plain.core.impl.mt3_winner==1 && direct69+fallback69!=0);
+                direct69++;
+            end else fallback69++;
+        end
+    end
+    wire vector68=]=])
+    hook("pins=vector68 &&" "pins=post69 ? (irq ? (4'b1<<acks[1:0]) : 4'b0) : vector68 &&")
+    hook("!direct61 || normal ||" "!direct61 || post69 || posting69 || normal ||")
+    hook("!normal && nested==0" "!normal && !post69 && !posting69 && nested==0")
+    hook("if(!irq && acks<24 &&" [=[if (post69 && pending69 && dut.plain.mem[addr[1]>>2]==completed69+2) begin
+                assert(acks==completed69+1 && grants69==acks && `ENGINE.active==1);
+                $display("WAKE index=%0d cycles=%0d",completed69,cycles-issued69);
+                sum69+=cycles-issued69;
+                if (cycles-issued69>max69) max69=cycles-issued69;
+                completed69++;
+                pending69=0;
+            end
+            if(!irq && acks<24 &&
+                (!post69 || (!pending69 && `ENGINE.mt6_blocked && `ENGINE.active==2 &&
+                    `ENGINE.s.mie_global && !`ENGINE.mt3_pending)) &&]=])
+    hook("irq=1; issued=cycles;" [=[irq=1; issued=cycles;
+                if (post69) begin issued69=cycles; pending69=1; end]=])
+    hook("if (decisions<100" [=[if (post69) begin
+                    assert(completed69==24 && grants69==24 && !pending69 && !nested);
+                    if (!normal) assert(direct69+fallback69==24 && direct69>0 && fallback69>0);
+                    $display("POST69 direct=%0d fallback=%0d sum=%0d max=%0d",direct69,fallback69,sum69,max69);
+                end
+                if (decisions<100]=])
+    set(saved69 "${core}")
+    file(READ "${out}/monitor.svh" core)
+    hook("trap || `MT3.mt61_refill" "trap || `MT3.mt61_refill || (valid && insn==32'h30200073)")
+    hook("direct_refill=`MT3.mt61_refill;" "direct_refill=`MT3.mt61_refill || (`MT3.mt5_consume && valid && insn==32'h30200073);")
+    file(CONFIGURE OUTPUT "${out}/monitor.svh" CONTENT "${core}" @ONLY)
+    set(core "${saved69}")
+endif()

@@ -101,3 +101,36 @@ if (n.trap_pulse && n.mcause==32'h8000000b && fast_vector[0]) begin
 end
 ]=])
 endif()
+if(MT69)
+    # Never interrupt bank zero between an I/O command and its result,
+    # or while it publishes a semaphore wait or a scheduler selection.
+    hook("launched&&fast_vector!=0&&pending_irq" "launched&&!mt69_mode&&fast_vector!=0&&pending_irq")
+    hook("12'h7e5:csr_known=" "12'h7e6,12'h7e5:csr_known=")
+    set(saved69 "${core}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${mt6_root}/post69.svh")
+    file(READ "${mt6_root}/post69.svh" post69)
+    file(READ "${out}/scheduler.svh" core)
+    hook("wire [31:0] mt5_command=" "${post69}
+wire [31:0] mt5_command=mt69_return ? 32'(mt4_mask) :")
+    hook("mt5_consume<=mt5_take || mt61_switch;" "mt5_consume<=mt5_take || mt61_switch || mt69_switch;")
+    hook("mt5_take || mt61_switch), .consume" "mt5_take || mt61_switch || mt69_switch), .consume")
+    file(CONFIGURE OUTPUT "${out}/scheduler.svh" CONTENT "${core}" @ONLY)
+    set(core "${saved69}")
+    file(APPEND "${out}/checks.svh" [=[
+if (mt69_bad) n.fatal=1;
+if (mt69_granted) begin
+    n.mie_global=0;
+    n.fetch_pc=mt69_switch ? saved_pc[mt3_winner] : s.mtvec;
+    n.arch_pc=n.fetch_pc;
+    n.retired.e.next_pc=n.fetch_pc;
+    // A private notification lets software publish a nonwinning grant
+    // without invoking another device callback or advancing the task PC.
+    if (!mt69_switch) begin
+        n.mcause=32'h80000010;
+        n.mepc=s.mepc;
+        n.mpie=s.mpie;
+        n.mtval=0;
+    end
+end
+]=])
+endif()

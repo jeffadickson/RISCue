@@ -1,9 +1,132 @@
-# MT6.8 direct bank switching, timer preemption and hardware I/O
+# MT6.9 direct bank switching, timer preemption and hardware I/O
 
 Use `experimental/mt6` in both RISCue and NexRT. The paired
 `experimental/hardware-scheduler` branches preserve the MT5 baseline.
 The experimental branch descends from RISCue 62b6c83 and NexRT e155075.
 Use the standard CPU and scheduler targets for production builds.
+
+## MT6-013 interrupt to semaphore handoff
+
+MT6.9 is the stopping point for this simulation experiment. The
+paired MT6.7 ordinary scheduler remains the default. The optional
+profile reuses the MT6.8 fast register bank, priority tournament,
+semaphore arbiter, token reservations and masked arrival routine.
+There is no second scheduler or new clock. Use it only with trusted
+firmware in the unprotected PLAIN model.
+
+* Before launch install a 128-byte aligned, nonzero table at 0x7e6.
+  The two private tag bits in fast_vector are 11. The four 32-byte
+  slots receive the same frozen source as MT6.8. Held requests wait
+  while bank zero runs, including between wait publication and return.
+  This mode trades nested ACK latency for safe use of the shared
+  semaphore command and status registers.
+* Each slot must issue exactly one immediate write at 0x7d6 with
+  value 4 plus the source number. A new unprotected flip-flop records
+  whether the handler posted. A wrong channel, duplicate, failed
+  counter operation or return without a post stops the machine.
+  A missing write is detected at return. The controller cannot undo
+  an earlier device ACK. The supplied handler posts before ACK.
+* A post without a waiter retains a credit. A grant reserves the
+  token and updates readiness at commit. At fast MRET the selector
+  runs without rotation. Save the interrupted PC and interrupt mask
+  from the fast trap record. A winning masked receiver with no
+  pending timer resumes directly and reconciles the software mirror
+  before enabling interrupts. The next refill consumes the decision.
+* Otherwise private cause 0x80000010 hands the grant to bank zero.
+  The kernel publishes the waiter from the still-frozen 0x7d7 status
+  without acknowledging the device again. Equal priority keeps the
+  incumbent. Existing MT6.8 handlers retain nested fast delivery.
+  Ordinary kernel callbacks remain appropriate for general services.
+
+### Reproduction
+
+Use the MT6.8 Linux tools and a fresh directory under a verified
+temporary root. From the RISCue root run
+
+```bash
+set -eu
+test -d experiments/mt6 && test -d ../rtos/examples || exit 1
+test -d "${TMPDIR:-/tmp}"
+out=$(mktemp -d)
+test -d "$out"
+cmake -S ../rtos -B "$out" -G Ninja -DRTOS_TARGET_ID=riscue-mt6 \
+  -DRISCUE_ROOT="$PWD" -DBANKS=4 -DMT68=ON -DMT69=ON
+ninja -C "$out" -j3 mt3 vector68 wake69 wake69_measured full_stress69 \
+  full_stress_measured mt69_post mt6_io_test
+ctest --test-dir "$out" -V -j3 --no-tests=error \
+  -R '^(wake69|post69_|io_|reject_|mt3_|vector68_|group68_|full_stress69|full_stress_measured)'
+```
+
+For 8, 16 and 32 banks repeat the wake and stress tests at seed 27.
+The wake profiles use two workers to isolate the path. The burst
+profile fills all application banks. Each wake trial holds a level
+until ACK and waits for the receiver to block before the next pin.
+Sample zero is an equal-priority control. The sender yields once.
+For the next 23 requests the sender spins and the receiver outranks
+it. WAKE ends at the visible application store after hardware_take
+and the ACK check. An immediate second take must fail. Only compare
+the same profile across routes. The checked image runs an additional
+software picker. The measured image omits that check.
+
+### MT6.9 simulation evidence, 2026-12-14
+
+Based on RISCue f1a8955 and NexRT 9b715c1. Verilator 5.048 PLAIN,
+Clang 19.1.1, C++20 RV32IM_Zicsr ILP32 -O3 -fvectorize
+-fslp-vectorize. No SIMD or physical timing claim. Both routes use
+the same ELF. The testbench switches the routing control word at boot.
+The four-bank comparison uses seeds 27, 414 and 1057. All values
+are simulated cycles from pin assertion through application progress.
+
+| Measured workload | Samples per route | Ordinary mean | Fast mean | Ordinary p95 | Fast p95 |
+|---|---:|---:|---:|---:|---:|
+| Higher priority | 69 | 1364.42 | 720.09 | 1355 | 711 |
+| Equal priority | 3 | 2234.00 | 2186.00 | 2234 | 2186 |
+| Combined | 72 | 1400.65 | 781.17 | 2167 | 1521 |
+
+The higher-priority median fell from 1340 to 696 and observed
+peak from 2167 to 1521. The p95 values use nearest ranks. The
+checked comparison separately averaged 2177.29 versus 1431.24
+across all requests. At each wider setting seed 27 measured
+1446.67 versus 758.25 over 24 requests. A fixed two-worker
+workload cannot establish scaling or a worst-case guarantee.
+
+The 47.2% reduction in higher-priority mean justifies retaining
+the opt-in path for bounded semaphore-driven work. The 2.1%
+change on ties gives little reason to replace ordinary scheduling.
+This completes the simulated end-to-end experiment. Production
+adoption would need a specific application deadline, device ACK
+and overload semantics, implementation timing and protection
+evidence. A different core frequency could change the comparison.
+
+* The first full_stress69 build replaced the compiler flag list
+  when adding RTOS_MT3_FULL. The resulting 0x7c5 image serviced
+  only pin zero. Append the full-profile flag to keep RTOS_MT69.
+  The corrected images contain 7E651073 and 7D625073. The other
+  tested images, generated simulator sources and symbol maps
+  matched byte for byte. Initial failures are retained in the raw
+  logs. Use the repair logs for full_stress69 at 4, 8 and 32 banks.
+* Seeds 1, 42 and 4294967295 passed 60,000 standalone gate trials
+  and three I/O reference-model runs of 201,554 steps each. The
+  gate trials cover malformed installs, missing and duplicate posts,
+  wrong channels, pending state, killed commands, failed status
+  and randomized return eligibility. At seed 27 all four firmware
+  mutations halted as expected, including replacing the 0x7e6
+  install with 0x7e5. A missing post is detected only at MRET.
+* After correcting the five failed burst runs, all 81 distinct
+  simulation cases passed across the selected builds (57 four-bank,
+  six each at 8, 16 and 32 banks and six standalone). Each of the
+  six fast burst runs completed 24 ACKs, one IRQ grant and 64 task
+  handoffs. The other 23 posts in each burst were retained as credits.
+  Also passed 58 host tests, 23 static ELF audits, StrictDoc export,
+  Sphinx with warnings as errors, manual checks and all three standard
+  pipeline variants with the MT6.4 host timeout adjustments.
+* The standalone post69.svh run including idle and reset checks hit
+  14/14 LCOV lines and 22/22 combined branch and toggle counters.
+  Four-bank line instrumentation separately measured 94/100 lines
+  and 60/68 branches in scheduler.svh, 52/52 and 31/33 in banks.svh,
+  44/49 and 44/47 in checks.svh, 270/382 and 226/403 in mt3_core.sv.
+  RV32 firmware source coverage was unavailable. These are finite
+  simulations. Worst-case latency and fault tolerance remain unproven.
 
 ## MT6-012 four-source fast vector table
 

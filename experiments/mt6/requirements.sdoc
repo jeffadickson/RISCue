@@ -175,3 +175,18 @@ and ../mt3/overlay.cmake. Verify with direct_monitor.cmake, reject_24
 through reject_26, vector68_fast, group68, vector_gap and NXR-MT6-011.
 See README.md for reproduction and limitations.
 <<<
+
+[REQUIREMENT]
+UID: MT6-013
+STATUS: Draft
+TITLE: Route one fast-bank post to a waiting task
+STATEMENT: >>>
+Inferred for MT6.9. Serialize one channel-matched post per fast entry
+without interrupting bank zero. Preserve the interrupted task, token
+and rank. Transfer to a winning masked receiver at fast return when
+safe, otherwise reconcile a grant via the kernel. Retain no-waiter
+credits. Fail closed on malformed, duplicate or missing posts.
+See post69.svh, collision.cmake and ../mt3/overlay.cmake.
+Verify with post69_test.sv, direct_monitor.cmake, reject_27, wake69,
+wake69_measured, full_stress69 and NXR-MT6-012. See README.md.
+<<<

@@ -998,5 +998,13 @@
     "verification": "experiments/mt6/collision.cmake and direct_monitor.cmake, vector68_fast, group68, vector_gap, reject_24 through reject_26 and NXR-MT6-011.",
     "status": "experimental, simulation only",
     "priority": "should"
+  },
+  {
+    "id": "MT6-013",
+    "category": "Experimental hardware scheduling",
+    "requirement": "Optionally post once from a task-level fast interrupt to its matching semaphore and resume the winning masked waiter or reconcile through the kernel.",
+    "verification": "experiments/mt6/post69.svh, collision.cmake, post69_test.sv, direct_monitor.cmake, wake69, full_stress69 and paired NXR-MT6-012.",
+    "status": "experimental, simulation only",
+    "priority": "should"
   }
 ]
