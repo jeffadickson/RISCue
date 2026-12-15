@@ -178,3 +178,30 @@ if(MT65 AND MT64 AND MT63 AND MT62 AND MT61_DIRECT)
                 merged++;]=])
     hook("if (gap<=37) assert(outstanding);" [=[if (gap<=37 || $test$plusargs("expect_late")) assert(outstanding);]=])
 endif()
+if(MT66 AND MT65 AND MT64 AND MT63 AND MT62 AND MT61_DIRECT)
+    hook("default: $fatal(1,\"bad probe\");" [=[22: dut.plain.mem[0]=32'h7e305073; // null vector
+                default: $fatal(1,"bad probe");]=])
+    hook("bit retry;" [=[bit retry, deferred, returned, chained_ack;]=])
+    hook("took <= rst_n && (dut.plain.core.impl.mt64_take" [=[deferred <= rst_n && dut.plain.core.impl.mt66_defer;
+        returned <= rst_n && dut.plain.core.impl.mt66_return;
+        took <= rst_n && (dut.plain.core.impl.mt66_take || dut.plain.core.impl.mt64_take]=])
+    hook("if (retry) begin" [=[if (deferred || returned) begin
+                    assert(!`ENGINE.mt3_pending && !`ENGINE.s.mie_global &&
+                           `ENGINE.s.arch_pc==`ENGINE.mt66_vector);
+                    assert(returned==`ENGINE.mt66_chained && !`ENGINE.mt66_armed);
+                    $display("CHAIN return=%0d index=%0d age=%0d",returned,acks,cycles-issued);
+                    chained_ack=1;
+                end
+                if (retry) begin]=])
+    hook("if (gap>=600) assert(!outstanding);" [=[if ($test$plusargs("expect_chain")) assert(chained_ack);
+                    if (!$test$plusargs("mt66") && gap>=600) assert(!outstanding);]=])
+    hook("outstanding=0;" "outstanding=0; chained_ack=0;")
+    set(saved66 "${core}")
+    file(READ "${out}/monitor.svh" core)
+    hook("assert(`MT3.active==chosen);" [=[if (`MT3.mt66_chained) begin
+            assert(`MT3.active==0 && `MT3.selected==chosen && `MT3.mt3_previous==chosen);
+        end else assert(`MT3.active==chosen);]=])
+    hook("seen_banks[chosen]=1;" "if (!`MT3.mt66_chained) seen_banks[chosen]=1;")
+    file(CONFIGURE OUTPUT "${out}/monitor.svh" CONTENT "${core}" @ONLY)
+    set(core "${saved66}")
+endif()

@@ -966,5 +966,21 @@
     "verification": "experiments/mt6/late.svh and late_test.sv, collision_timer_late, collision_yield_late, reject_21, paired NexRT NXR-MT6-008. See experiments/mt6/README.md.",
     "status": "experimental, simulation only",
     "priority": "should"
+  },
+  {
+    "id": "MT6-009",
+    "category": "Experimental hardware scheduling",
+    "requirement": "Chain a synchronized external claim at dispatch or return after a final miss and preserve exactly one scheduler rotation.",
+    "verification": "experiments/mt6/tail.svh and tail_test.sv, collision_chain_410, collision_chain_740, reject_22 and paired NXR-MT6-009. See experiments/mt6/README.md.",
+    "status": "experimental, simulation only",
+    "priority": "should"
+  },
+  {
+    "id": "MT6-010",
+    "category": "Experimental hardware scheduling",
+    "requirement": "Leave a pending source zero available for direct event wake while a published event waiter exists.",
+    "verification": "experiments/mt6/tail.svh and tail_test.sv, full_event_normal_414. See experiments/mt6/README.md.",
+    "status": "experimental, simulation only",
+    "priority": "should"
   }
 ]

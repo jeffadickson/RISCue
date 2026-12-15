@@ -119,3 +119,31 @@ Implemented by collision.cmake and late.svh. Verify with late_test.sv,
 reject_21, collision_timer_late, collision_yield_late and NXR-MT6-008.
 See README.md for measured timing and limits.
 <<<
+
+[REQUIREMENT]
+UID: MT6-009
+STATUS: Draft
+TITLE: Tail-chain a held external level after a final miss
+STATEMENT: >>>
+Inferred for MT6.6. On a final poll miss with an installed vector,
+allow one ordinary synchronized claim at dispatch or eligible kernel
+return. Defer an uncommitted decision and preserve its rotation.
+Consume a frozen decision once without activating its register bank
+or rotating twice. Honor interrupt eligibility and preserve saved
+continuations, clock publication and fast routing.
+Implemented in tail.svh, collision.cmake and ../mt3/overlay.cmake.
+Verify with tail_test.sv, direct_monitor.cmake, collision_chain_410,
+collision_chain_740, reject_22 and paired NXR-MT6-009. See README.md.
+<<<
+
+[REQUIREMENT]
+UID: MT6-010
+STATUS: Draft
+TITLE: Preserve direct event delivery across a tail-chain opportunity
+STATEMENT: >>>
+Inferred from the full_event_normal_414 regression. While a published
+event waiter exists, a pending source zero shall remain available to
+the existing MT5 delivery path. Other sources retain their ordinary
+eligibility. Implemented in tail.svh and verified with tail_test.sv
+and full_event_normal_414. See README.md for reproduction.
+<<<

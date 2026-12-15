@@ -42,6 +42,10 @@ if(mt6_root)
             selected<=mt3_winner;
         end else if (n.trap_pulse) begin]=])
 endif()
+if(mt6_root AND MT61_DIRECT AND MT62 AND MT63 AND MT64 AND MT65 AND MT66)
+    hook("12'h7c8: selected<=mt3_winner;" "12'h7c8: if (!mt66_defer) selected<=mt3_winner;")
+    hook("else begin active<=selected; launched<=1; end" "else if (!mt66_return) begin active<=selected; launched<=1; end")
+endif()
 file(CONFIGURE OUTPUT "${out}/banks.svh" CONTENT "${core}" @ONLY)
 
 # Keep the bank-preservation and latency scoreboards identical across versions.

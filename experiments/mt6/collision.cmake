@@ -35,3 +35,35 @@ if(MT65)
     file(CONFIGURE OUTPUT "${out}/checks.svh" CONTENT "${core}" @ONLY)
     set(core "${pipeline65}")
 endif()
+if(MT65 AND MT66)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${mt6_root}/tail.svh")
+    hook("12'h7e2,12'h7e1:begin" [=[12'h7e3:begin csr_read=32'(mt66_rotate);csr_known=(active==0);end
+      12'h7e2,12'h7e1:begin]=])
+    # Flush before the front end can fetch or retire a stale selection read.
+    hook("if(s.w.fencei)begin" [=[if(mt66_take)begin
+      n.fetch_pc=mt66_vector;n.arch_pc=mt66_vector;
+      n.retired.e.next_pc=mt66_vector;n.mie_global=0;flush=1;
+     end
+     if(s.w.fencei)begin]=])
+    set(pipeline66 "${core}")
+    file(READ "${out}/scheduler.svh" core)
+    file(READ "${mt6_root}/tail.svh" tail)
+    hook("mt6_io #(" "${tail}mt6_io #(")
+    hook(".accept(mt65_take ||" ".accept(mt66_take || mt65_take ||")
+    hook(".dispatch(mt3_dispatch ||" ".dispatch((mt3_dispatch && !mt66_defer) ||")
+    hook("if (mt3_consume) mt61_parked" "if (mt3_consume && !mt66_return) mt61_parked")
+    file(CONFIGURE OUTPUT "${out}/scheduler.svh" CONTENT "${core}" @ONLY)
+    file(READ "${out}/checks.svh" core)
+    # MT2 commit normally restores the saved target PC and interrupt mask.
+    string(APPEND core [=[
+if (mt66_bad) n.fatal=1;
+if (mt66_return) begin
+    n.fetch_pc=mt66_vector;
+    n.arch_pc=mt66_vector;
+    n.retired.e.next_pc=mt66_vector;
+    n.mie_global=0;
+end
+]=])
+    file(CONFIGURE OUTPUT "${out}/checks.svh" CONTENT "${core}" @ONLY)
+    set(core "${pipeline66}")
+endif()
